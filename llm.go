@@ -59,6 +59,7 @@ const (
 	openrouterURL = "https://openrouter.ai/api/v1/chat/completions"
 	geminiURL     = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 	opencodeGoURL = "https://opencode.ai/inference/go/openai/v1/chat/completions"
+	subqURL       = "https://api.subq.ai/v1/chat/completions"
 )
 
 // pickAdapter resolves the backend from the environment. LLM_PROVIDER forces one; otherwise a key
@@ -67,6 +68,7 @@ func pickAdapter() adapter {
 	kind := strings.ToLower(os.Getenv("LLM_PROVIDER"))
 	orKey, gKey := os.Getenv("OPENROUTER_API_KEY"), envOr("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))
 	ocKey, tok := os.Getenv("OPENCODE_API_KEY"), os.Getenv("AUTH_TOKEN")
+	sqKey := os.Getenv("SUBQ_API_KEY")
 	if kind == "" {
 		switch {
 		case orKey != "":
@@ -75,6 +77,8 @@ func pickAdapter() adapter {
 			kind = "gemini"
 		case ocKey != "":
 			kind = "opencode-go"
+		case sqKey != "":
+			kind = "subq"
 		case tok != "":
 			kind = "custom"
 		}
@@ -105,6 +109,18 @@ func pickAdapter() adapter {
 			defaultModel: "longcat-2.5-free", noTemp: true, timeout: 10 * time.Minute,
 			headers: map[string]string{"User-Agent": "monogatari/1.0", "x-opencode-session": newSessionID()},
 		}
+	case "subq":
+		// SubQ Savant always reasons and shares its output allowance with the reasoning, so effort
+		// stays low; a temperature field is left out because reasoning models often reject it.
+		return adapter{
+			name: "subq", url: subqURL, key: sqKey, keyEnv: "SUBQ_API_KEY",
+			defaultModel: "subq-savant-1.4", noTemp: true, timeout: 5 * time.Minute,
+			extra: func(b map[string]any) {
+				if reasoning != "" && reasoning != "off" {
+					b["reasoning_effort"] = reasoning
+				}
+			},
+		}
 	case "custom":
 		// Any OpenAI-compatible proxy: BASE_URL plus AUTH_TOKEN.
 		base := strings.TrimRight(envOr("LLM_BASE_URL", os.Getenv("BASE_URL")), "/")
@@ -120,9 +136,9 @@ func pickAdapter() adapter {
 			headers:      map[string]string{"User-Agent": "monogatari/1.0"},
 		}
 	case "":
-		return adapter{keyEnv: "OPENROUTER_API_KEY, GEMINI_API_KEY, OPENCODE_API_KEY or AUTH_TOKEN"}
+		return adapter{keyEnv: "OPENROUTER_API_KEY, GEMINI_API_KEY, OPENCODE_API_KEY, SUBQ_API_KEY or AUTH_TOKEN"}
 	}
-	return adapter{keyEnv: fmt.Sprintf("unknown LLM_PROVIDER %q, use openrouter, gemini, opencode-go or custom", kind)}
+	return adapter{keyEnv: fmt.Sprintf("unknown LLM_PROVIDER %q, use openrouter, gemini, opencode-go, subq or custom", kind)}
 }
 
 // newSessionID is one stable id per process, which OpenCode uses to route requests.

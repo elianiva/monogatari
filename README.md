@@ -44,7 +44,7 @@ The in-app **How to play** button explains the same in more detail.
 ```sh
 git clone https://ampcode.com/@elianiva/monogatari
 cd monogatari
-cp .env.example .env        # add OPENROUTER_API_KEY, GEMINI_API_KEY or OPENCODE_API_KEY
+cp .env.example .env        # add OPENROUTER_API_KEY, GEMINI_API_KEY, OPENCODE_API_KEY or SUBQ_API_KEY
 set -a; . ./.env; set +a
 make run                    # http://localhost:8080
 ```
@@ -70,10 +70,11 @@ All settings are environment variables.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LLM_PROVIDER` | auto | `openrouter`, `gemini`, `opencode-go` or `custom`. Empty uses whichever key is set |
+| `LLM_PROVIDER` | auto | `openrouter`, `gemini`, `opencode-go`, `subq` or `custom`. Empty uses whichever key is set |
 | `OPENROUTER_API_KEY` | none | Turns on real generation through OpenRouter |
 | `GEMINI_API_KEY` | none | Turns on real generation through Gemini. `GOOGLE_API_KEY` works too. The free tier allows 5 requests a minute per model, so the default list spans two models; set `JUDGE=off` there to halve the calls |
 | `OPENCODE_API_KEY` | none | Turns on real generation through OpenCode Go, on `longcat-2.5-free` by default |
+| `SUBQ_API_KEY` | none | Turns on real generation through SubQ Savant (`subq-savant-1.4`) on its Chat Completions endpoint. `REASONING` sets its effort: `low` (default), `high` or `max` |
 | `BASE_URL` | `https://ai.naufal.work` | Base URL for `custom`, an OpenAI-compatible proxy. `/v1` is added when missing |
 | `AUTH_TOKEN` | none | Token for `custom`. Turns on real generation through that proxy, on `gemini-3.8-flash` by default |
 | `MODELS` | per provider | Comma-separated model ids, `deepseek/deepseek-v4.1-flash-1017` on OpenRouter, `gemini-3.6-flash,gemini-3.5-flash` on Gemini, `longcat-2.5-free` on OpenCode Go, and `gemini-3.8-flash` on `custom`. Retries rotate through the list |
