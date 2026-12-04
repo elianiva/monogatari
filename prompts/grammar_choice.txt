@@ -6,13 +6,14 @@ Form: {{.G.Form}}
 Level of the point: JLPT {{.G.Level}}
 
 Write {{.N}} different questions. Each one:
-- "sentence" is one natural Japanese sentence with exactly one blank written ＿＿. The blank holds the part of the sentence that carries the grammar point, as in the real exam.
+- "sentence" is one natural Japanese sentence with exactly one blank written ＿＿. The blank holds only the short part that carries the grammar point (a particle, a verb ending, a conjunction), as in the real exam, never a whole noun phrase or the end of the sentence. The words around the blank stay in the sentence, so every option is short.
 - "options" are exactly 4 distinct choices for the blank. Exactly ONE makes a grammatical, natural sentence that uses {{.G.Pattern}}. The three wrong options must be plausible to a learner (a similar grammar point, the wrong conjugation, the wrong particle) but definitely wrong in this sentence. Never write two options that could both be correct.
 - "answer" is the index (0 to 3) of the correct option. Spread the correct answer over all four positions across the questions.
 - "english" is a natural English translation of the completed sentence.
 - "explanation" is one or two short English sentences: why the answer is right and, if useful, why the closest wrong option is wrong.
 - Vary the situation, the speaker, the verbs and the politeness (plain, polite). Write what people really say, not textbook filler.
 - Vocabulary and every other grammar point in the sentence must be readable by a JLPT {{.VocabLevel}} learner ({{.Vocab}}). Only {{.G.Pattern}} may be harder.
+- Write kana inside words without readings: only kanji get [readings]. Never write 〜[〜] for kana.
 - Write every kanji with its reading in square brackets, like 学校[がっこう]で勉強[べんきょう]します. Do this in "sentence" and in "options".
 {{if .Existing}}
 Questions that already exist. Do not repeat their sentences or situations:

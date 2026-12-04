@@ -12,7 +12,7 @@ import (
 // withEnv clears the provider variables, then sets the ones a case wants.
 func withEnv(t *testing.T, env map[string]string) {
 	t.Helper()
-	for _, k := range []string{"LLM_PROVIDER", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENCODE_API_KEY", "AUTH_TOKEN", "BASE_URL", "LLM_BASE_URL"} {
+	for _, k := range []string{"LLM_PROVIDER", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENCODE_API_KEY", "SUBQ_API_KEY", "AUTH_TOKEN", "BASE_URL", "LLM_BASE_URL"} {
 		t.Setenv(k, "")
 	}
 	for k, v := range env {
@@ -55,6 +55,11 @@ func TestPickAdapter(t *testing.T) {
 			"opencode go key", "opencode-go", "oc-key",
 			[]string{"longcat-2.5-free"},
 			map[string]string{"OPENCODE_API_KEY": "oc-key"},
+		},
+		{
+			"subq key", "subq", "sq-key",
+			[]string{"subq-savant-1.4"},
+			map[string]string{"SUBQ_API_KEY": "sq-key"},
 		},
 		{
 			"custom proxy token", "custom", "tok",

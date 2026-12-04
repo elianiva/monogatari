@@ -177,6 +177,9 @@ func checkChoice(e *Exercise) error {
 
 func checkWrite(e *Exercise) error {
 	e.Kind = "write"
+	for _, f := range []*string{&e.Stem, &e.Model} {
+		*f = strings.ReplaceAll(strings.ReplaceAll(*f, " ", ""), "　", "")
+	}
 	for _, f := range []*string{&e.Stem, &e.Task, &e.Model, &e.English} {
 		if *f = strings.TrimSpace(*f); *f == "" {
 			return fmt.Errorf("stem, task, model and english are required")
