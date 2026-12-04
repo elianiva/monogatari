@@ -17,7 +17,7 @@ templ Index() {
 			@PidScript()
 			<script type="module" src="/static/datastar.js"></script>
 		</head>
-		<body data-signals="{_name:'',_pass:'',pid:window.PID,_guide:false,_menu:false}" data-init="@get('/stream',{openWhenHidden:true})">
+		<body data-signals="{_name:'',_pass:'',pid:window.PID,_guide:false,_menu:false,_text:''}" data-init="@get('/stream',{openWhenHidden:true})">
 			<main id="app"></main>
 			@Guide()
 		</body>
@@ -32,6 +32,7 @@ templ Guide() {
 				<button class="x" aria-label="Close" data-on:click="$_guide=false">✕</button>
 			</div>
 			<div class="guide-body">
+				@GuideItem("📝", "Grammar mode", "The host switches the lobby to Grammar and picks one point from the N5 to N1 lists, ordered from most useful. Each turn is a JLPT-style blank with four options, or a sentence start that you finish in your own words. An AI checks your own sentence. Report a bad question with the Report button.")
 				@GuideItem("🧍", "Solo mode", "Alone in the lobby, press Play solo, then Ready. You get a short narrated text instead of a conversation. You read it sentence by sentence: order the words, read aloud, answer the quiz. Everything else works the same.")
 				@GuideItem("☰", "Menu", "The ☰ button at the top opens the menu: how to play, furigana, leaving the game, and playing again. The host (the crown) can also end the game for everyone. If you leave during a game, your turns are played for you and you keep watching.")
 				@GuideItem("🎙️", "Play on a voice call", "Everyone joins the same voice call, for example on Discord. The app shows the game. You talk to each other.")
@@ -123,6 +124,8 @@ templ Root(v V) {
 			@LobbyView(v)
 		} else if v.R.Phase == "generating" {
 			@GeneratingView(v)
+		} else if v.R.Phase == "briefing" && v.R.Mode == "grammar" {
+			@GrammarBriefView(v)
 		} else if v.R.Phase == "briefing" {
 			@BriefingView(v)
 		} else if v.R.Phase == "playing" {

@@ -1,10 +1,18 @@
 package main
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+// TestMain runs every test offline, so none of them calls a real model.
+func TestMain(m *testing.M) {
+	llm.key = ""
+	os.Exit(m.Run())
+}
 
 // playingRoom builds a room in the playing phase with mock lines and n connected players.
 func playingRoom(n int) (*Room, []string) {
@@ -285,4 +293,61 @@ func TestFinishedResetByAnyone(t *testing.T) {
 		t.Fatalf("phase %s players %d", r.Phase, len(r.Players))
 	}
 	_ = toks
+}
+
+func TestGrammarGameFlow(t *testing.T) {
+	if len(grammarPoints) < 800 {
+		t.Fatalf("only %d grammar points", len(grammarPoints))
+	}
+	r := NewRoom()
+	tok := strings.Repeat("a", 20)
+	r.Join(tok, "P1")
+	r.streams[tok] = 1
+	r.SetMode(tok, "grammar")
+	r.ToggleReady(tok) // no point chosen: must not start
+	if r.Phase != "lobby" {
+		t.Fatal("started without a point")
+	}
+	r.SetPoint(tok, grammarPoints[0].ID)
+	r.ToggleReady(tok)
+	if r.Phase != "briefing" {
+		t.Fatalf("phase %s", r.Phase)
+	}
+	for range 100 {
+		r.mu.Lock()
+		ok := r.Lines[0].Status == "ready"
+		r.mu.Unlock()
+		if ok {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	r.ToggleReady(tok)
+	if r.Phase != "playing" || r.Step != "quiz" {
+		t.Fatalf("phase %s step %s", r.Phase, r.Step)
+	}
+	if !strings.Contains(r.View(tok), "o0") {
+		t.Fatal("options not rendered")
+	}
+	r.Answer(tok, r.Lines[0].Ex.Answer)
+	r.Next(tok)
+	r.Answer(tok, r.Lines[1].Ex.Answer)
+	r.Next(tok)
+	if r.Step != "write" {
+		t.Fatalf("turn 2 step %s", r.Step)
+	}
+	r.Write(tok, "ほんをよみます")
+	for range 50 {
+		r.mu.Lock()
+		done := r.Step == "result"
+		r.mu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if r.Step != "result" || r.Verdict == nil {
+		t.Fatalf("write not judged: %s", r.Step)
+	}
+	_ = r.View(tok)
 }

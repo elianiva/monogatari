@@ -475,7 +475,7 @@ func Dock(v V, step int) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if step > 0 {
+		if step > 0 && v.R.Mode != "grammar" {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 51, "<button class=\"btn ghost back\" data-on:click=\"@post('/brief?d=-1')\">Back</button> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

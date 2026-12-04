@@ -99,6 +99,7 @@ type sig struct {
 	Pid  string `json:"pid"`
 	Name string `json:"_name"`
 	Pass string `json:"_pass"`
+	Text string `json:"_text"`
 }
 
 func readSig(r *http.Request) sig {
@@ -208,6 +209,11 @@ func newMux() *http.ServeMux {
 	post("/join", func(t string, r *http.Request, s sig) { room.Join(t, s.Name) })
 	post("/level", func(t string, r *http.Request, s sig) { room.SetLevel(t, qint(r, "lv")) })
 	post("/solo", func(t string, r *http.Request, s sig) { room.SetSolo(t, r.URL.Query().Get("on") == "1") })
+	post("/mode", func(t string, r *http.Request, s sig) { room.SetMode(t, r.URL.Query().Get("m")) })
+	post("/point", func(t string, r *http.Request, s sig) { room.SetPoint(t, r.URL.Query().Get("id")) })
+	post("/tab", func(t string, r *http.Request, s sig) { room.SetTab(t, r.URL.Query().Get("l")) })
+	post("/write", func(t string, r *http.Request, s sig) { room.Write(t, s.Text) })
+	post("/report", func(t string, r *http.Request, s sig) { room.Report(t) })
 	post("/ready", func(t string, r *http.Request, s sig) { room.ToggleReady(t) })
 	post("/leave", func(t string, r *http.Request, s sig) { room.Leave(t) })
 	post("/abort", func(t string, r *http.Request, s sig) { room.Abort(t) })

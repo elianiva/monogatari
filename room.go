@@ -22,6 +22,7 @@ const (
 type Player struct {
 	Token, ID, Name, Level, Pos string
 	Ready, Left                 bool
+	GTab                        string // the level tab open in the grammar picker
 	Step                        int
 	Open                        map[string]bool
 }
@@ -29,7 +30,8 @@ type Player struct {
 type LineState struct {
 	Status string // pending, ready, failed
 	Plan   LinePlan
-	Data   *LineData
+	Data   *LineData // story mode
+	Ex     *Exercise // grammar mode
 }
 
 type TurnLog struct {
@@ -52,6 +54,8 @@ type Room struct {
 	starts    []time.Time
 
 	Solo     bool
+	Mode     string   // story or grammar
+	Point    *Grammar // the grammar point of a grammar game, chosen by the host in the lobby
 	Pass     string
 	MaxGames int
 
@@ -68,6 +72,9 @@ type Room struct {
 	Pick    int
 	Auto    bool
 	Log     []TurnLog
+	Text    string   // grammar mode: the player's typed answer
+	Verdict *Verdict // grammar mode: the result of a typed answer
+	Reports map[string]bool
 
 	logMu sync.Mutex
 	Logs  []string
@@ -76,7 +83,7 @@ type Room struct {
 
 func NewRoom() *Room {
 	return &Room{
-		Phase: "lobby", Pick: -1, MaxGames: 10,
+		Phase: "lobby", Pick: -1, MaxGames: 10, Mode: "story", Reports: map[string]bool{},
 		subs: map[chan struct{}]struct{}{}, streams: map[string]int{}, prefs: map[string]int{},
 		joinErr: map[string]string{}, authed: map[string]bool{}, fails: map[string][]time.Time{}, hideFuri: map[string]bool{},
 	}
@@ -290,6 +297,44 @@ func (r *Room) SetSolo(token string, on bool) {
 	}
 }
 
+// SetMode lets the host switch the lobby between a story game and a grammar drill.
+func (r *Room) SetMode(token, mode string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Phase != "lobby" || !r.isHost(token) || (mode != "story" && mode != "grammar") || r.Mode == mode {
+		return
+	}
+	r.Mode = mode
+	r.clearReady()
+	r.notify()
+}
+
+// SetPoint lets the host choose the grammar point to practise.
+func (r *Room) SetPoint(token, id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	g := grammarByID[id]
+	if r.Phase != "lobby" || !r.isHost(token) || g == nil {
+		return
+	}
+	r.Mode, r.Point = "grammar", g
+	if _, p := r.find(token); p != nil {
+		p.Open["pick"] = false
+	}
+	r.clearReady()
+	r.notify()
+}
+
+// SetTab picks the level shown in a player's grammar list.
+func (r *Room) SetTab(token, level string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, p := r.find(token); p != nil && slices.Contains(levels, level) {
+		p.GTab = level
+		r.notify()
+	}
+}
+
 func (r *Room) SetLevel(token string, lv int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -346,6 +391,7 @@ func (r *Room) toLobby(msg string) {
 		r.autoT = nil
 	}
 	r.Phase, r.Err, r.Plan, r.Lines, r.Log, r.Solo = "lobby", msg, nil, nil, nil, false
+	r.Text, r.Verdict, r.Reports = "", nil, map[string]bool{}
 	r.Players = slices.DeleteFunc(r.Players, func(p *Player) bool { return !r.on(p) })
 	for _, p := range r.Players {
 		p.Ready, p.Step = false, 0
@@ -401,7 +447,7 @@ func (r *Room) SetStep(token string, d int) {
 func (r *Room) Toggle(token, key string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, p := r.find(token); p != nil && (key == "log" || key == "en" || key == "tr") {
+	if _, p := r.find(token); p != nil && (key == "log" || key == "en" || key == "tr" || key == "pick") {
 		p.Open[key] = !p.Open[key]
 		r.notify()
 	}
@@ -445,10 +491,14 @@ func (r *Room) checkStart() {
 	}
 	rd, c := r.readyCount()
 	need := 1
-	if r.Phase == "lobby" && !r.Solo {
+	if r.Phase == "lobby" && !r.Solo && r.Mode == "story" {
 		need = 2
 	}
 	if c < need || rd < c {
+		return
+	}
+	if r.Phase == "lobby" && r.Mode == "grammar" && r.Point == nil {
+		r.clearReady()
 		return
 	}
 	if r.Phase == "briefing" {
@@ -465,9 +515,13 @@ func (r *Room) checkStart() {
 	r.starts = append(r.starts, time.Now())
 	r.Players = slices.DeleteFunc(r.Players, func(p *Player) bool { return !r.on(p) })
 	r.clearReady()
-	r.Phase, r.Err = "generating", ""
 	r.genID++
 	r.resetLog()
+	if r.Mode == "grammar" {
+		r.startGrammar()
+		return
+	}
+	r.Phase, r.Err = "generating", ""
 	var infos []PlayerInfo
 	for i, p := range r.Players {
 		p.Step = 0
@@ -551,6 +605,10 @@ func (r *Room) enterTurn(i int) {
 	}
 	r.Turn, r.Step = i, "scene"
 	r.Shuf, r.Placed, r.Wrong, r.Pick, r.Auto = nil, nil, nil, -1, false
+	r.Text, r.Verdict = "", nil
+	if ex := r.Lines[i].Ex; ex != nil && r.Lines[i].Status == "ready" {
+		r.Step = map[string]string{"choice": "quiz", "write": "write"}[ex.Kind]
+	}
 	r.scheduleAuto(1500 * time.Millisecond)
 }
 
@@ -586,10 +644,26 @@ func (r *Room) scheduleAuto(d time.Duration) {
 
 // autoFill plays the turn with the right answers. The turn is logged as auto and earns no star.
 func (r *Room) autoFill(turn int) {
+	if ex := r.Lines[turn].Ex; ex != nil {
+		r.Auto, r.Step, r.Text = true, "result", ""
+		if ex.Kind == "choice" {
+			r.Pick = ex.Answer
+		} else {
+			r.Verdict = &Verdict{OK: true, Auto: true}
+		}
+		r.Log = append(r.Log, TurnLog{Turn: turn, Player: r.Lines[turn].Plan.Player, Auto: true})
+		r.autoNext(turn)
+		return
+	}
 	l := r.Lines[turn].Data
 	r.Placed = identity(len(l.Chunks))
 	r.Pick, r.Auto, r.Step, r.Wrong = l.Quiz.Answer, true, "result", nil
 	r.Log = append(r.Log, TurnLog{Turn: turn, Player: r.Lines[turn].Plan.Player, Auto: true})
+	r.autoNext(turn)
+}
+
+// autoNext shows an auto-played turn for a few seconds, then moves on.
+func (r *Room) autoNext(turn int) {
 	r.notify()
 	if r.autoT != nil {
 		r.autoT.Stop()
@@ -633,6 +707,66 @@ func (r *Room) act(token, step string, fn func(l *LineData)) {
 	}
 	fn(r.Lines[r.Turn].Data)
 	r.notify()
+}
+
+// gact is act for a grammar game.
+func (r *Room) gact(token, step string, fn func(ex *Exercise)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p := r.active()
+	if p == nil || p.Token != token || r.Step != step || r.Lines[r.Turn].Status != "ready" || r.Lines[r.Turn].Ex == nil {
+		return
+	}
+	fn(r.Lines[r.Turn].Ex)
+	r.notify()
+}
+
+const maxAnswerRunes = 120
+
+// Write takes the player's own sentence ending and has a model check it. The turn waits in the
+// judging step; everyone sees the answer as soon as it is sent.
+func (r *Room) Write(token, text string) {
+	text = strings.TrimSpace(text)
+	if rs := []rune(text); len(rs) > maxAnswerRunes {
+		text = string(rs[:maxAnswerRunes])
+	}
+	if text == "" {
+		return
+	}
+	r.gact(token, "write", func(ex *Exercise) {
+		r.Text, r.Step = text, "judging"
+		turn, gen, g := r.Turn, r.genID, r.Point
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			defer cancel()
+			v := judgeWrite(ctx, g, ex, text)
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if gen != r.genID || r.Turn != turn || r.Step != "judging" {
+				return
+			}
+			r.Verdict, r.Step = v, "result"
+			// A turn that no one could check earns no star and counts as skipped.
+			r.Log = append(r.Log, TurnLog{Turn: turn, Player: r.Lines[turn].Plan.Player, Correct: v.OK, Skipped: !v.Checked})
+			r.notify()
+		}()
+	})
+}
+
+// Report removes the question on screen from the cache, so it is never asked again.
+func (r *Room) Report(token string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, p := r.find(token); p == nil || r.Phase != "playing" || r.Step != "result" || r.Mode != "grammar" || r.Lines[r.Turn].Ex == nil {
+		return
+	}
+	ex := r.Lines[r.Turn].Ex
+	if !r.Reports[ex.ID] {
+		r.Reports[ex.ID] = true
+		exCache.remove(r.Point.ID, ex.ID)
+		logf("question %s reported", ex.ID)
+		r.notify()
+	}
 }
 
 func (r *Room) Begin(token string) {
@@ -705,6 +839,15 @@ func (r *Room) ReadDone(token string) {
 }
 
 func (r *Room) Answer(token string, o int) {
+	if r.Mode == "grammar" {
+		r.gact(token, "quiz", func(ex *Exercise) {
+			if o >= 0 && o < len(ex.Options) {
+				r.Pick, r.Step = o, "result"
+				r.Log = append(r.Log, TurnLog{Turn: r.Turn, Player: r.Lines[r.Turn].Plan.Player, Correct: o == ex.Answer})
+			}
+		})
+		return
+	}
 	r.act(token, "quiz", func(l *LineData) {
 		if o < 0 || o >= len(l.Quiz.Options) {
 			return
@@ -772,8 +915,86 @@ func (r *Room) linesReady() int {
 }
 
 func (r *Room) progressPct() int {
-	frac := map[string]int{"scene": 0, "reorder": 20, "reading": 55, "quiz": 70, "result": 95}[r.Step]
+	frac := map[string]int{"scene": 0, "reorder": 20, "reading": 55, "quiz": 70, "write": 30, "judging": 70, "result": 95}[r.Step]
 	return (r.Turn*100 + frac) / len(r.Lines)
 }
 
 func (r *Room) String() string { return fmt.Sprintf("room(%s, %d players)", r.Phase, len(r.Players)) }
+
+// startGrammar opens the briefing with the grammar card and writes the questions while the players read it.
+func (r *Room) startGrammar() {
+	n := nLinesFor(len(r.Players))
+	r.Err, r.Phase = "", "briefing"
+	r.Plan = &Plan{}
+	r.Plan.Scenario.Title = r.Point.Pattern
+	for i, p := range r.Players {
+		r.Plan.Characters = append(r.Plan.Characters, Character{Player: i, Name: p.Name, Emoji: avatarEmojis[i%len(avatarEmojis)]})
+		r.Plan.Briefings = append(r.Plan.Briefings, Briefing{Player: i})
+	}
+	r.Lines = make([]*LineState, n)
+	for i := range r.Lines {
+		r.Lines[i] = &LineState{Status: "pending", Plan: LinePlan{Index: i, Player: i % len(r.Players), Mood: "calm"}}
+	}
+	go r.generateGrammar(r.Point, n, r.genID)
+}
+
+func (r *Room) generateGrammar(g *Grammar, n, gen int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	r.mu.Lock()
+	if gen == r.genID {
+		r.cancelGen = cancel
+	}
+	r.mu.Unlock()
+	nc, nw := exCounts(n)
+	t0 := time.Now()
+	logf("grammar %s (%s): %d turns", g.Pattern, g.Level, n)
+	var (
+		cs, ws     []*Exercise
+		cerr, werr error
+		wg         sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() { defer wg.Done(); cs, cerr = questionsFor(ctx, g, "choice", nc) }()
+	go func() { defer wg.Done(); ws, werr = questionsFor(ctx, g, "write", nw) }()
+	wg.Wait()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if gen != r.genID {
+		return
+	}
+	ok := 0
+	for i, l := range r.Lines {
+		src := &cs
+		if exKind(i) == "write" {
+			src = &ws
+		}
+		if len(*src) == 0 {
+			l.Status = "failed"
+			continue
+		}
+		l.Ex, l.Status = (*src)[0], "ready"
+		*src = (*src)[1:]
+		ok++
+	}
+	if ok == 0 {
+		err := cerr
+		if err == nil {
+			err = werr
+		}
+		logf("questions failed: %v", err)
+		r.Phase, r.Err, r.Lines = "lobby", "Question generation failed: "+fmt.Sprint(err), nil
+		r.clearReady()
+		r.notify()
+		return
+	}
+	logf("questions ready: %d/%d (%.1fs)", ok, n, time.Since(t0).Seconds())
+	if r.Phase == "playing" && r.Step == "scene" {
+		r.enterTurn(r.Turn)
+	}
+	r.notify()
+	if llm.key != "" {
+		topUp(g, "choice")
+		topUp(g, "write")
+	}
+}

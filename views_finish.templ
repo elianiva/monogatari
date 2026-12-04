@@ -29,6 +29,27 @@ templ FinishedView(v V) {
 			}
 		</div>
 	</div>
+	if r.Mode == "grammar" {
+		<div class="card">
+			<div class="row between"><h3>Questions</h3>@TrToggle(v)</div>
+			for i, l := range r.Lines {
+				if l.Status == "ready" && l.Ex != nil {
+					<div class="past full">
+						<span>{ r.Plan.Characters[l.Plan.Player].Emoji }</span>
+						<div>
+							<div class="jp" lang="ja">@Notation(exDone(l.Ex))</div>
+							if v.open("tr") {
+								<div class="muted">{ l.Ex.English }</div>
+							}
+						</div>
+						if r.turnMissed(i) {
+							<span class="missed" title="Missed">✗</span>
+						}
+					</div>
+				}
+			}
+		</div>
+	} else {
 	<div class="card">
 		<div class="row between"><h3>Story</h3>@TrToggle(v)</div>
 		for i, l := range r.Lines {
@@ -48,6 +69,8 @@ templ FinishedView(v V) {
 			}
 		}
 	</div>
+	}
+	if r.Mode != "grammar" {
 	<div class="card">
 		<h3>Words</h3>
 		for i, b := range r.Plan.Briefings {
@@ -61,6 +84,7 @@ templ FinishedView(v V) {
 			</div>
 		}
 	</div>
+	}
 	@LogBox(v)
 	<div class="dock">
 		<div class="dock-in">

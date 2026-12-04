@@ -101,16 +101,28 @@ templ LobbyView(v V) {
 	<div class="card pop">
 		<h1>Lobby</h1>
 		@Roster(v, true)
-		@Slider(lvIndex(v.Me.Level, v.Me.Pos))
-		if len(v.R.Players) == 1 {
+		if v.isHost() {
+			<div class="chips">
+				<button class={ "chip", templ.KV("on", v.R.Mode == "story") } data-on:click="@post('/mode?m=story')">Story</button>
+				<button class={ "chip", templ.KV("on", v.R.Mode == "grammar") } data-on:click="@post('/mode?m=grammar')">Grammar</button>
+			</div>
+		}
+		if v.R.Mode == "grammar" {
+			@PointPicker(v)
+		} else {
+			@Slider(lvIndex(v.Me.Level, v.Me.Pos))
+		}
+		if len(v.R.Players) == 1 && v.R.Mode == "story" {
 			if v.R.Solo {
 				<button class="btn ghost" aria-pressed="true" data-on:click="@post('/solo?on=0')">Solo: on</button>
 			} else {
 				<button class="btn ghost" aria-pressed="false" data-on:click="@post('/solo?on=1')">Play solo</button>
 			}
 		}
-		@ReadyButton(v, "Ready", "Not ready")
-		if len(v.R.Players) < 2 && !v.R.Solo {
+		if v.R.Mode != "grammar" || v.R.Point != nil {
+			@ReadyButton(v, "Ready", "Not ready")
+		}
+		if len(v.R.Players) < 2 && !v.R.Solo && v.R.Mode == "story" {
 			<p class="muted center">Need 2 players, or play solo</p>
 		}
 		if v.R.Err != "" {
@@ -128,4 +140,67 @@ templ GeneratingView(v V) {
 		@Roster(v, false)
 		@LogBox(v)
 	</div>
+}
+
+templ PointPicker(v V) {
+	{{ r := v.R }}
+	<div class="picker">
+		if r.Point != nil {
+			<div class="pt-cur">
+				<span class={ "lv", "lv-" + r.Point.Level }>{ r.Point.Level }</span>
+				<b lang="ja">{ r.Point.Pattern }</b>
+				<span class="muted">{ r.Point.Meaning }</span>
+			</div>
+		} else {
+			<p class="muted center">
+				if v.isHost() {
+					Choose a grammar point
+				} else {
+					The host is choosing a grammar point
+				}
+			</p>
+		}
+		if v.isHost() {
+			<button class="btn ghost" data-on:click="@post('/toggle?k=pick')">
+				if v.open("pick") {
+					Close the list
+				} else {
+					Choose a point
+				}
+			</button>
+			if v.open("pick") {
+				{{ tab := r.pointTab(v.Me) }}
+				<div class="chips">
+					for _, l := range levels {
+						<button class={ "chip", templ.KV("on", l == tab) } data-on:click={ "@post('/tab?l=" + l + "')" }>{ l }</button>
+					}
+				</div>
+				<div class="gl">
+					for i, g := range grammarLevel(tab) {
+						<button class={ "gp", templ.KV("on", r.Point != nil && r.Point.ID == g.ID) } data-on:click={ "@post('/point?id=" + g.ID + "')" }>
+							<span class="gn">{ strconv.Itoa(i + 1) }</span>
+							<span><b lang="ja">{ g.Pattern }</b><span class="muted">{ g.Meaning }</span></span>
+						</button>
+					}
+				</div>
+			}
+		}
+	</div>
+}
+
+templ GrammarBriefView(v V) {
+	{{ g := v.R.Point }}
+	<div class="brief">
+		<section class="step">
+			<div class="card center">
+				<span class={ "lv", "lv-" + g.Level }>{ g.Level }</span>
+				<h1 lang="ja">{ g.Pattern }</h1>
+				<p>{ g.Meaning }</p>
+				<p class="muted" lang="ja">{ g.Form }</p>
+			</div>
+			<p class="muted center">Take turns. Pick the right blank, or finish the sentence in your own words.</p>
+			@LogBox(v)
+		</section>
+	</div>
+	@Dock(v, 2)
 }

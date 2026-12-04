@@ -1,0 +1,10 @@
+You review one fill-in-the-blank question from a JLPT grammar exercise. Be strict and brief.
+
+Grammar point the question must test: {{.G.Pattern}} ({{.G.Meaning}})
+Sentence: {{.E.Sentence}}
+Options: {{range $i, $o := .E.Options}}{{$i}}={{$o}}; {{end}}
+Marked correct: {{.E.Answer}}
+
+For each option, put it into the blank and decide whether the result is natural, grammatical Japanese with the meaning "{{.E.English}}".
+Return only JSON:
+{"correct": [indexes of every option that makes a correct sentence], "uses_grammar": true if the correct sentence uses {{.G.Pattern}} in a way a learner must know to answer, "note": "one short sentence if something is wrong"}

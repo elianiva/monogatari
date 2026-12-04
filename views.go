@@ -131,3 +131,42 @@ func containsInt(s []int, x int) bool {
 	}
 	return false
 }
+
+// exDone is a question's sentence with the right answer in the blank, or the model answer for a write turn.
+func exDone(e *Exercise) string {
+	if e.Kind == "write" {
+		return e.Model
+	}
+	return fillBlank(e.Sentence, e.Options[e.Answer])
+}
+
+// exShown is what the stage shows for a question: the sentence with its blank, or the start of a write prompt.
+func exShown(e *Exercise, done bool) string {
+	switch {
+	case e.Kind == "write" && done:
+		return e.Model
+	case e.Kind == "write":
+		return e.Stem + "…"
+	case done:
+		return exDone(e)
+	}
+	return e.Sentence
+}
+
+func (v V) grammarGood() bool {
+	r := v.R
+	if ex := r.Lines[r.Turn].Ex; ex.Kind == "choice" {
+		return r.Pick == ex.Answer
+	}
+	return r.Verdict != nil && r.Verdict.OK
+}
+
+func (r *Room) pointTab(p *Player) string {
+	if p != nil && p.GTab != "" {
+		return p.GTab
+	}
+	if r.Point != nil {
+		return r.Point.Level
+	}
+	return "N5"
+}

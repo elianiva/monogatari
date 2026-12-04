@@ -20,7 +20,7 @@ templ PlayView(v V) {
 	{{ ch := r.Plan.Characters[lp.Player] }}
 	{{ pl := r.Players[lp.Player] }}
 	{{ mine := v.MI == lp.Player }}
-	if mine && r.Step == "scene" && ls.Status == "ready" {
+	if mine && ls.Status == "ready" && (r.Step == "scene" || (ls.Ex != nil && (r.Step == "quiz" || r.Step == "write"))) {
 		<i id={ fmt.Sprintf("alert-%d", r.Turn) } data-init="document.title='● Your turn';navigator.vibrate&&navigator.vibrate(200)"></i>
 	} else {
 		<i id="alert-off" data-init="document.title='Monogatari'"></i>
@@ -65,6 +65,17 @@ templ PlayView(v V) {
 		<div class="textbox">
 			if ls.Status != "ready" {
 				<p class="narr">Writing this line<span class="dots"></span></p>
+			} else if ls.Ex != nil {
+				<p class="jp big-jp" lang="ja">@Notation(exShown(ls.Ex, r.Step == "result"))</p>
+				if ls.Ex.Kind == "write" && r.Step != "result" {
+					<p class="cue">{ ls.Ex.Task }</p>
+				}
+				if v.open("tr") && r.Step == "result" {
+					<p class="cue">{ ls.Ex.English }</p>
+				}
+				if r.Step == "result" {
+					@TrToggle(v)
+				}
 			} else if r.Step == "scene" || r.Step == "reorder" {
 				<p class="narr">{ lp.Beat }</p>
 				if r.Step == "reorder" {
@@ -94,7 +105,9 @@ templ Panel(v V, mine bool) {
 	{{ ls := r.Lines[r.Turn] }}
 	{{ d := ls.Data }}
 	{{ pl := r.Players[ls.Plan.Player] }}
-	if r.Step == "scene" {
+	if ls.Ex != nil {
+		@ExPanel(v, mine)
+	} else if r.Step == "scene" {
 		if mine {
 			<button class="btn green" data-on:click="@post('/begin')">Start</button>
 		} else {
@@ -182,6 +195,92 @@ templ ResultSheet(v V, mine bool) {
 					<p>{ d.Quiz.Explanation }</p>
 				</div>
 			</div>
+			if mine {
+				<button class={ "btn", templ.KV("green", good), templ.KV("red", !good) } data-on:click="@post('/next')">Continue</button>
+			}
+		</div>
+	</div>
+}
+
+templ ExPanel(v V, mine bool) {
+	{{ r := v.R }}
+	{{ ex := r.Lines[r.Turn].Ex }}
+	{{ pl := r.Players[r.Lines[r.Turn].Plan.Player] }}
+	if ex.Kind == "choice" {
+		<div class="opts">
+			for i, o := range ex.Options {
+				if r.Step == "quiz" && mine {
+					<button class="opt" lang="ja" id={ fmt.Sprintf("o%d", i) } data-on:click={ fmt.Sprintf("@post('/answer?o=%d')", i) }><span class="key">{ strconv.Itoa(i + 1) }</span>@Notation(o)</button>
+				} else {
+					<div class={ "opt", optCls(r.Step, i, ex.Answer, r.Pick) } lang="ja" id={ fmt.Sprintf("o%d", i) }><span class="key">{ strconv.Itoa(i + 1) }</span>@Notation(o)</div>
+				}
+			}
+		</div>
+	} else if r.Step == "write" {
+		if mine {
+			<div id={ fmt.Sprintf("w-%d", r.Turn) } data-init="$_text=''" class="writebox">
+				<input class="input" lang="ja" data-bind:_text placeholder="Finish the sentence" maxlength="120" autocomplete="off" aria-label="Your sentence" data-on:keydown.enter="$_text && @post('/write',{filterSignals:{include:/^(pid|_text)$/,exclude:/(?!)/}})"/>
+				<button class="btn green" data-on:click="$_text && @post('/write',{filterSignals:{include:/^(pid|_text)$/,exclude:/(?!)/}})">Check</button>
+			</div>
+		} else {
+			<p class="muted center">{ pl.Name + " is writing…" }</p>
+		}
+	} else {
+		<div class="answer" lang="ja"><span class="muted">Answer</span> @Notation(ex.Stem)<b>{ r.Text }</b></div>
+		if r.Step == "judging" {
+			<p class="muted center">Checking<span class="dots"></span></p>
+		}
+	}
+	if r.Step == "result" {
+		@GResultSheet(v, mine)
+	}
+}
+
+templ GResultSheet(v V, mine bool) {
+	{{ r := v.R }}
+	{{ ex := r.Lines[r.Turn].Ex }}
+	{{ good := v.grammarGood() }}
+	{{ pl := r.Players[r.Lines[r.Turn].Plan.Player] }}
+	<div class={ "sheet", templ.KV("good", good || r.Auto), templ.KV("bad", !good && !r.Auto) } id={ fmt.Sprintf("sheet-%d", r.Turn) } role="status" data-init="setTimeout(()=>window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'}),50)">
+		<div class="sheet-in">
+			<div class="sheet-msg">
+				<div class="sheet-ic">
+					if good || r.Auto {
+						✓
+					} else {
+						✗
+					}
+				</div>
+				<div>
+					<b>
+						if r.Auto {
+							{ pl.Name + " was away. Played for them" }
+						} else if good {
+							Nice!
+						} else if ex.Kind == "choice" {
+							The correct answer is highlighted
+						} else {
+							Not quite
+						}
+					</b>
+					if ex.Kind == "choice" {
+						<p>{ ex.Explanation }</p>
+					} else if r.Verdict != nil && !r.Auto {
+						<p>{ r.Verdict.Feedback }</p>
+						if r.Verdict.Fixed != "" {
+							<p lang="ja">@Notation(r.Verdict.Fixed)</p>
+						}
+					}
+					if ex.Kind == "write" && !r.Auto {
+						<p lang="ja"><span class="muted">Model:</span> @Notation(ex.Model)</p>
+					}
+				</div>
+			</div>
+			if !r.Reports[ex.ID] && !r.Auto {
+				<button class="link" data-on:click="@post('/report')">Report this question</button>
+			} else if r.Reports[ex.ID] {
+				<p class="muted center">Reported. It will not be asked again.</p>
+			}
 			if mine {
 				<button class={ "btn", templ.KV("green", good), templ.KV("red", !good) } data-on:click="@post('/next')">Continue</button>
 			}

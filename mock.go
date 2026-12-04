@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Offline story used when OPENROUTER_API_KEY is not set, so the app can be tried without a key.
 
@@ -144,4 +147,32 @@ func mockLine(i int) *LineData {
 		panic(err)
 	}
 	return d
+}
+
+// Offline grammar questions, used without a key. They are generic: they do not follow the chosen point.
+var mockChoice = []Exercise{
+	{Sentence: "毎日[まいにち]、学校[がっこう]＿＿行[い]きます。", Options: []string{"を", "へ", "が", "と"}, Answer: 1, English: "I go to school every day.", Explanation: "へ marks the direction of movement."},
+	{Sentence: "わたし＿＿コーヒーが好[す]きです。", Options: []string{"は", "を", "に", "で"}, Answer: 0, English: "I like coffee.", Explanation: "は marks the topic of the sentence."},
+	{Sentence: "雨[あめ]が降[ふ]っている＿＿、出[で]かけません。", Options: []string{"のに", "ので", "けど", "ても"}, Answer: 1, English: "It is raining, so I will not go out.", Explanation: "ので gives a reason for what follows."},
+	{Sentence: "友達[ともだち]＿＿会[あ]いました。", Options: []string{"を", "が", "に", "は"}, Answer: 2, English: "I met a friend.", Explanation: "会う takes the particle に for the person you meet."},
+}
+
+var mockWrite = []Exercise{
+	{Stem: "週末[しゅうまつ]は", Task: "Say what you do on the weekend.", Model: "週末[しゅうまつ]は友達[ともだち]と映画[えいが]を見[み]ます。", English: "On weekends I watch a movie with a friend."},
+	{Stem: "わたしは毎朝[まいあさ]", Task: "Say what you do every morning.", Model: "わたしは毎朝[まいあさ]コーヒーを飲[の]みます。", English: "Every morning I drink coffee."},
+}
+
+func mockExercises(kind string, n int) []*Exercise {
+	src := mockChoice
+	if kind == "write" {
+		src = mockWrite
+	}
+	out := make([]*Exercise, n)
+	for i := range n {
+		e := src[i%len(src)]
+		e.Kind = kind
+		e.ID = fmt.Sprintf("mock-%s-%d", kind, i)
+		out[i] = &e
+	}
+	return out
 }

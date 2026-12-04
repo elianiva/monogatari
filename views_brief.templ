@@ -104,7 +104,7 @@ templ Dock(v V, step int) {
 				<div class="muted center">{ fmt.Sprintf("Writing lines %d/%d", ready, n) }<span class="dots"></span></div>
 			}
 			<div class="dock-btns">
-				if step > 0 {
+				if step > 0 && v.R.Mode != "grammar" {
 					<button class="btn ghost back" data-on:click="@post('/brief?d=-1')">Back</button>
 				}
 				if step < 2 {

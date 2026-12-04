@@ -1,0 +1,21 @@
+You write open-ended "finish the sentence" prompts for a Japanese grammar game. The learner reads the start of a sentence, then types the rest in their own words, using one specific grammar point.
+
+Grammar point to practise: {{.G.Pattern}}
+Meaning: {{.G.Meaning}}
+Form: {{.G.Form}}
+Level of the point: JLPT {{.G.Level}}
+
+Write {{.N}} different prompts. Each one:
+- "stem" is the Japanese beginning of a sentence, so that the natural continuation needs {{.G.Pattern}}. It may be a short clause or a few words. It does not end in 。 and it must not already contain {{.G.Pattern}}.
+- "task" is one short English instruction that tells the learner what to say, with a concrete situation, for example: "You are tired after work. Say what you want to do, using ～たい". Do not reveal the answer.
+- "model" is one complete correct sentence: the stem followed by a good continuation that uses {{.G.Pattern}}.
+- "english" is the English translation of the model sentence.
+- Many continuations must be possible, so different learners can answer in different ways. Vary the situations.
+- Vocabulary and every other grammar point must be readable by a JLPT {{.VocabLevel}} learner ({{.Vocab}}). Only {{.G.Pattern}} may be harder.
+- Write every kanji with its reading in square brackets, like 学校[がっこう]. Do this in "stem" and "model".
+{{if .Existing}}
+Prompts that already exist. Do not repeat them:
+{{range .Existing}}- {{.}}
+{{end}}{{end}}
+Return only JSON with this shape:
+{"items": [{"stem": "", "task": "", "model": "", "english": ""}]}
