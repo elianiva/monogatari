@@ -286,3 +286,4 @@ ruby rt{font-size:.45em;letter-spacing:0}
 .gn{color:var(--hare);font-size:12px;min-width:26px}
 .writebox{display:flex;flex-direction:column;gap:12px}
 .answer{font-size:18px;padding:12px 14px;border:2px solid var(--swan);border-radius:16px;background:var(--polar)}
+.big-jp{white-space:pre-line}

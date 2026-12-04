@@ -11,7 +11,7 @@ Write {{.N}} different prompts. Each one:
 - "model" is one complete correct sentence: the stem followed by a good continuation that uses {{.G.Pattern}}.
 - "english" is the English translation of the model sentence.
 - Many continuations must be possible, so different learners can answer in different ways. Vary the situations.
-- Vocabulary and every other grammar point must be readable by a JLPT {{.VocabLevel}} learner ({{.Vocab}}). Only {{.G.Pattern}} may be harder.
+- The learner reads at JLPT {{.VocabLevel}} ({{.Vocab}}). Choose vocabulary and situations that fit that level and use no word from a harder level. Only {{.G.Pattern}} may be harder.
 - Write Japanese with no spaces between words, as in normal text. Only kanji get [readings].
 - Write every kanji with its reading in square brackets, like 学校[がっこう]. Do this in "stem" and "model".
 {{if .Existing}}

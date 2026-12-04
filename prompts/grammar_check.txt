@@ -7,4 +7,4 @@ Marked correct: {{.E.Answer}}
 
 For each option, put it into the blank and decide whether the result is natural, grammatical Japanese with the meaning "{{.E.English}}".
 Return only JSON:
-{"correct": [indexes of every option that makes a correct sentence], "uses_grammar": true if the correct sentence uses {{.G.Pattern}} in a way a learner must know to answer, "note": "one short sentence if something is wrong"}
+{"correct": [indexes of every option that makes a correct sentence], "uses_grammar": true if the completed correct sentence contains {{.G.Pattern}} (the blank itself may be a different word, as long as the sentence uses the point), "note": "one short sentence if something is wrong"}

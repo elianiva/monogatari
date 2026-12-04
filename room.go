@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	mrand "math/rand"
 	"slices"
 	"strings"
@@ -763,7 +764,7 @@ func (r *Room) Report(token string) {
 	ex := r.Lines[r.Turn].Ex
 	if !r.Reports[ex.ID] {
 		r.Reports[ex.ID] = true
-		exCache.remove(r.Point.ID, ex.ID)
+		exCache.remove(poolID(r.Point, ex.Level), ex.ID)
 		logf("question %s reported", ex.ID)
 		r.notify()
 	}
@@ -935,10 +936,16 @@ func (r *Room) startGrammar() {
 	for i := range r.Lines {
 		r.Lines[i] = &LineState{Status: "pending", Plan: LinePlan{Index: i, Player: i % len(r.Players), Mood: "calm"}}
 	}
-	go r.generateGrammar(r.Point, n, r.genID)
+	levels := make([]string, len(r.Players))
+	for i, p := range r.Players {
+		levels[i] = p.Level
+	}
+	go r.generateGrammar(r.Point, levels, n, r.genID)
 }
 
-func (r *Room) generateGrammar(g *Grammar, n, gen int) {
+// generateGrammar writes the questions for every turn. A turn's vocabulary follows the level of the
+// player who answers it, so each level is asked for only the questions its turns need.
+func (r *Room) generateGrammar(g *Grammar, levels []string, n, gen int) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	r.mu.Lock()
@@ -946,17 +953,33 @@ func (r *Room) generateGrammar(g *Grammar, n, gen int) {
 		r.cancelGen = cancel
 	}
 	r.mu.Unlock()
-	nc, nw := exCounts(n)
+	type slot struct{ level, kind string }
+	slotOf := func(i int) slot { return slot{levels[i%len(levels)], exKind(i)} }
+	need := map[slot]int{}
+	for i := range n {
+		need[slotOf(i)]++
+	}
 	t0 := time.Now()
 	logf("grammar %s (%s): %d turns", g.Pattern, g.Level, n)
 	var (
-		cs, ws     []*Exercise
-		cerr, werr error
-		wg         sync.WaitGroup
+		mu   sync.Mutex
+		got  = map[slot][]*Exercise{}
+		last error
+		wg   sync.WaitGroup
 	)
-	wg.Add(2)
-	go func() { defer wg.Done(); cs, cerr = questionsFor(ctx, g, "choice", nc) }()
-	go func() { defer wg.Done(); ws, werr = questionsFor(ctx, g, "write", nw) }()
+	for s, c := range need {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			es, err := questionsFor(ctx, g, s.level, s.kind, c)
+			mu.Lock()
+			defer mu.Unlock()
+			got[s] = es
+			if err != nil {
+				last = err
+			}
+		}()
+	}
 	wg.Wait()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -965,25 +988,18 @@ func (r *Room) generateGrammar(g *Grammar, n, gen int) {
 	}
 	ok := 0
 	for i, l := range r.Lines {
-		src := &cs
-		if exKind(i) == "write" {
-			src = &ws
-		}
-		if len(*src) == 0 {
+		src := got[slotOf(i)]
+		if len(src) == 0 {
 			l.Status = "failed"
 			continue
 		}
-		l.Ex, l.Status = (*src)[0], "ready"
-		*src = (*src)[1:]
+		l.Ex, l.Status = src[0], "ready"
+		got[slotOf(i)] = src[1:]
 		ok++
 	}
 	if ok == 0 {
-		err := cerr
-		if err == nil {
-			err = werr
-		}
-		logf("questions failed: %v", err)
-		r.Phase, r.Err, r.Lines = "lobby", "Question generation failed: "+fmt.Sprint(err), nil
+		logf("questions failed: %v", last)
+		r.Phase, r.Err, r.Lines = "lobby", "Question generation failed: "+fmt.Sprint(last), nil
 		r.clearReady()
 		r.notify()
 		return
@@ -994,7 +1010,17 @@ func (r *Room) generateGrammar(g *Grammar, n, gen int) {
 	}
 	r.notify()
 	if llm.key != "" {
-		topUp(g, "choice")
-		topUp(g, "write")
+		for _, lv := range slices.Sorted(maps.Keys(levelSet(levels))) {
+			topUp(g, lv, "choice")
+			topUp(g, lv, "write")
+		}
 	}
+}
+
+func levelSet(ls []string) map[string]bool {
+	m := map[string]bool{}
+	for _, l := range ls {
+		m[l] = true
+	}
+	return m
 }

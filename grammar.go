@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha1" //nolint:gosec // an id for a cache file name, not a security use
 	"embed"
@@ -86,6 +87,7 @@ type Exercise struct {
 	Stem        string   `json:"stem,omitempty"`
 	Task        string   `json:"task,omitempty"`
 	Model       string   `json:"model,omitempty"`
+	Level       string   `json:"level,omitempty"` // the vocabulary level it was written for
 	English     string   `json:"english"`
 	Explanation string   `json:"explanation,omitempty"`
 }
@@ -101,7 +103,20 @@ type Verdict struct {
 
 const blank = "＿＿"
 
-var blankRun = regexp.MustCompile(`＿+`)
+var (
+	blankRun = regexp.MustCompile(`＿+`)
+	jaGap    = regexp.MustCompile(`([^\x00-\x7f])[ \t]+([^\x00-\x7f])`)
+)
+
+// joinJa removes spaces between two Japanese characters, which models add at lower levels.
+// Spaces next to ASCII, as in "A: ...", stay.
+func joinJa(s string) string {
+	s = strings.ReplaceAll(s, "　", " ")
+	for jaGap.MatchString(s) {
+		s = jaGap.ReplaceAllString(s, "$1$2")
+	}
+	return s
+}
 
 // exKind says what kind of question a turn is: every third turn is open-ended.
 func exKind(turn int) string {
@@ -109,17 +124,6 @@ func exKind(turn int) string {
 		return "write"
 	}
 	return "choice"
-}
-
-func exCounts(nTurns int) (choice, write int) {
-	for i := range nTurns {
-		if exKind(i) == "write" {
-			write++
-		} else {
-			choice++
-		}
-	}
-	return
 }
 
 func fillBlank(sentence, opt string) string { return strings.Replace(sentence, blank, opt, 1) }
@@ -143,7 +147,7 @@ func exID(e *Exercise) string {
 
 func checkChoice(e *Exercise) error {
 	e.Kind = "choice"
-	e.Sentence = blankRun.ReplaceAllString(strings.TrimSpace(e.Sentence), blank)
+	e.Sentence = blankRun.ReplaceAllString(joinJa(strings.TrimSpace(e.Sentence)), blank)
 	if strings.Count(e.Sentence, blank) != 1 {
 		return fmt.Errorf("the sentence needs exactly one blank, written ＿＿")
 	}
@@ -177,9 +181,7 @@ func checkChoice(e *Exercise) error {
 
 func checkWrite(e *Exercise) error {
 	e.Kind = "write"
-	for _, f := range []*string{&e.Stem, &e.Model} {
-		*f = strings.ReplaceAll(strings.ReplaceAll(*f, " ", ""), "　", "")
-	}
+	e.Stem, e.Model = joinJa(e.Stem), joinJa(e.Model)
 	for _, f := range []*string{&e.Stem, &e.Task, &e.Model, &e.English} {
 		if *f = strings.TrimSpace(*f); *f == "" {
 			return fmt.Errorf("stem, task, model and english are required")
@@ -301,16 +303,17 @@ var exCache = newExStore(envOr("GRAMMAR_CACHE_DIR", "data/grammar"))
 // questionsFor returns n questions of one kind for a point, in random order. It generates only
 // when the pool is too small. After the game starts, a background call tops the pool up so later
 // games see new questions.
-func questionsFor(ctx context.Context, g *Grammar, kind string, n int) ([]*Exercise, error) {
+func questionsFor(ctx context.Context, g *Grammar, level, kind string, n int) ([]*Exercise, error) {
 	if llm.key == "" {
 		return mockExercises(kind, n), nil
 	}
-	have := exCache.list(g.ID, kind)
+	pid := poolID(g, level)
+	have := exCache.list(pid, kind)
 	if len(have) < n {
-		if err := fillPool(ctx, g, kind, n-len(have)); err != nil && len(have) == 0 {
+		if err := fillPool(ctx, g, level, kind, n-len(have)); err != nil && len(have) == 0 {
 			return nil, err
 		}
-		have = exCache.list(g.ID, kind)
+		have = exCache.list(pid, kind)
 	}
 	if len(have) == 0 {
 		return nil, errors.New("no questions could be written")
@@ -323,12 +326,13 @@ func questionsFor(ctx context.Context, g *Grammar, kind string, n int) ([]*Exerc
 }
 
 // topUp fills a point's pool toward its target in the background. One run per point and kind at a time.
-func topUp(g *Grammar, kind string) {
+func topUp(g *Grammar, level, kind string) {
 	target := poolChoice
 	if kind == "write" {
 		target = poolWrite
 	}
-	key := g.ID + "/" + kind
+	pid := poolID(g, level)
+	key := pid + "/" + kind
 	exCache.mu.Lock()
 	if exCache.filling[key] {
 		exCache.mu.Unlock()
@@ -342,10 +346,10 @@ func topUp(g *Grammar, kind string) {
 			delete(exCache.filling, key)
 			exCache.mu.Unlock()
 		}()
-		if need := target - len(exCache.list(g.ID, kind)); need > 0 {
+		if need := target - len(exCache.list(pid, kind)); need > 0 {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
-			if err := fillPool(ctx, g, kind, need); err != nil {
+			if err := fillPool(ctx, g, level, kind, need); err != nil {
 				logf("top up %s %s: %v", g.Pattern, kind, err)
 			}
 		}
@@ -357,14 +361,15 @@ type exBatch struct {
 }
 
 // fillPool asks the model for questions, checks each one, and stores the ones that pass.
-func fillPool(ctx context.Context, g *Grammar, kind string, need int) error {
+func fillPool(ctx context.Context, g *Grammar, level, kind string, need int) error {
+	pid := poolID(g, level)
 	batch := min(max(need, 4), 8)
 	var existing []string
-	for _, e := range exCache.list(g.ID, kind) {
+	for _, e := range exCache.list(pid, kind) {
 		existing = append(existing, strings.TrimSpace(e.Sentence+e.Stem))
 	}
 	prompt, err := render("grammar_"+kind+".txt", map[string]any{
-		"G": g, "N": batch, "Existing": existing, "Vocab": levelDesc[vocabLevel(g.Level)], "VocabLevel": vocabLevel(g.Level),
+		"G": g, "N": batch, "Existing": existing, "Vocab": levelDesc[level], "VocabLevel": level,
 	})
 	if err != nil {
 		return err
@@ -416,21 +421,15 @@ func fillPool(ctx context.Context, g *Grammar, kind string, need int) error {
 		}()
 	}
 	wg.Wait()
-	exCache.add(g.ID, kind, keep)
+	for _, e := range keep {
+		e.Level = level
+	}
+	exCache.add(pid, kind, keep)
 	logf("grammar %s: stored %d/%d %s questions", g.Pattern, len(keep), len(res.Items), kind)
 	if len(keep) == 0 {
 		return errors.New("every question was rejected by the reviewer")
 	}
 	return nil
-}
-
-// vocabLevel is the level whose words a point's questions may use: the point's own level, but never
-// harder than N2, because N1 grammar is still taught with ordinary words.
-func vocabLevel(l string) string {
-	if l == "N1" {
-		return "N2"
-	}
-	return l
 }
 
 // verifyChoice asks a second call which options make a correct sentence. The question is kept only
@@ -471,7 +470,7 @@ func judgeWrite(ctx context.Context, g *Grammar, e *Exercise, answer string) *Ve
 		return &Verdict{OK: true, Feedback: "Offline mock: your answer was not checked. Compare it with the model answer."}
 	}
 	unchecked := &Verdict{Feedback: "No one could check this answer. Compare it with the model answer."}
-	prompt, err := render("grammar_judge.txt", map[string]any{"G": g, "E": e, "Answer": answer, "Level": vocabLevel(g.Level)})
+	prompt, err := render("grammar_judge.txt", map[string]any{"G": g, "E": e, "Answer": answer, "Level": cmp.Or(e.Level, g.Level)})
 	if err != nil {
 		return unchecked
 	}
@@ -497,3 +496,7 @@ func judgeWrite(ctx context.Context, g *Grammar, e *Exercise, answer string) *Ve
 func shuffle[T any](s []T) { mrand.Shuffle(len(s), func(i, j int) { s[i], s[j] = s[j], s[i] }) }
 
 var avatarEmojis = []string{"🦊", "🐼", "🐰", "🐱", "🐸", "🐻"}
+
+// poolID names the cache of one point at one vocabulary level, so a beginner and an expert
+// playing the same point never share questions.
+func poolID(g *Grammar, level string) string { return g.ID + "@" + level }

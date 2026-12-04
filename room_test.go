@@ -351,3 +351,14 @@ func TestGrammarGameFlow(t *testing.T) {
 	}
 	_ = r.View(tok)
 }
+
+func TestJoinJa(t *testing.T) {
+	for in, want := range map[string]string{
+		"この 店[みせ]の 食[た]べ物[もの]": "この店[みせ]の食[た]べ物[もの]",
+		"A: 山田さんは 英語を\nB: はい":  "A: 山田さんは英語を\nB: はい",
+	} {
+		if got := joinJa(in); got != want {
+			t.Errorf("joinJa(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
