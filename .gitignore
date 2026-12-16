@@ -1,0 +1,4 @@
+/sensei
+*.db
+*.db-*
+.amp/

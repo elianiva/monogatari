@@ -1,0 +1,14 @@
+{{define "logs"}}{{template "head" .}}{{template "nav" .}}
+<main class="page wide" data-init="@get('/sse/logs')">
+  <h1><span class="kana">きろく</span>Logs</h1>
+  {{template "log-lines" .Data}}
+</main>
+{{template "foot" .}}{{end}}
+
+{{define "log-lines"}}
+<div id="log-lines" class="logs">
+  <div>
+    {{range .}}<div class="log {{if or (contains . "level=ERROR") (contains . "level=WARN")}}warn{{end}}">{{.}}</div>{{else}}<div class="log muted">No log output yet.</div>{{end}}
+  </div>
+</div>
+{{end}}

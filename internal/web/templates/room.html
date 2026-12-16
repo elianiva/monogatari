@@ -1,0 +1,107 @@
+{{define "room"}}{{template "head" .}}{{template "nav" .}}
+<main class="room-page" data-signals="{chat: false}" data-init="@get('/sse/room')">
+  {{template "room-body" .Data}}
+  <aside class="chat" data-class:open="$chat">
+    <div class="chat-inner">
+    <div class="chat-head">
+      <h2><b>会話</b>Transcript</h2>
+      <button class="btn sm ghost" data-on:click="$chat = false">Close</button>
+    </div>
+    {{template "chat-lines" .Data}}
+    </div>
+  </aside>
+  <button class="chat-toggle" data-on:click="$chat = !$chat" data-class:hide="$chat">会話</button>
+</main>
+{{template "foot" .}}{{end}}
+
+{{/* The SSE stream patches both parts by id. */}}
+{{define "room-live"}}{{template "room-body" .}}{{template "chat-lines" .}}{{end}}
+
+{{define "room-body"}}
+{{$state := "offline"}}{{if eq .Snap.Status "live"}}{{$state = "idle"}}{{end}}{{if .Snap.Turn}}{{$state = "turn"}}{{end}}{{if .MyTurn}}{{$state = "mine"}}{{end}}
+<div id="room-body" class="scene scene-{{$state}}">
+  <header class="scene-head">
+    <div class="scene-title">
+      <span class="status status-{{.Snap.Status}}"><i></i>{{if eq .Snap.Status "live"}}Live{{else if eq .Snap.Status "connecting"}}Connecting{{else}}Offline{{end}}</span>
+      <h1>{{if .Snap.Channel}}{{.Snap.Channel}}{{else}}Room{{end}}</h1>
+      {{if .Snap.Topic}}<span class="topic"><b>話題</b>{{.Snap.Topic}}</span>{{end}}
+    </div>
+    {{if .Viewer.Admin}}
+    <div class="actions">
+      {{if eq .Snap.Status "offline"}}
+      <button class="btn primary" data-on:click="@post('/api/bot/start')">Start bot</button>
+      {{else}}
+      <button class="btn go" data-on:click="@post('/api/bot/begin')" {{if ne .Snap.Status "live"}}disabled{{end}}>Begin lesson</button>
+      {{with .Snap.Turn}}<button class="btn" data-on:click="@post('/api/bot/skip')">{{if .Speaking}}End answer{{else}}Skip turn{{end}}</button>{{end}}
+      <button class="btn" data-on:click="@post('/api/bot/wrap')" {{if ne .Snap.Status "live"}}disabled{{end}}>Wrap up</button>
+      <button class="btn danger" data-on:click="@post('/api/bot/stop')">Stop</button>
+      {{end}}
+    </div>
+    {{end}}
+  </header>
+
+  {{if .Snap.Error}}<div class="alert">{{.Snap.Error}}</div>{{end}}
+
+  <div class="stage">
+  <div class="table" style="--n: {{len .Snap.Participants}}">
+    <div class="table-top"></div>
+    {{if .Snap.Turn}}<div class="beam" style="--i: {{.TurnIndex}}"></div>{{end}}
+    <div class="sun {{if .Snap.TutorSpeaking}}talking{{end}}">
+      <span class="mark">先</span>
+      <span class="bars"><i></i><i></i><i></i><i></i></span>
+    </div>
+    {{range $i, $p := .Snap.Participants}}{{with $p}}
+    <div class="seat c{{mod $i 6}} {{if .HasTurn}}turn{{else if .OnDeck}}ondeck{{else if $.Snap.Turn}}waiting{{end}}" style="--i: {{$i}}">
+      <span class="seat-pic">
+        <img class="avatar {{if .Speaking}}speaking{{end}}" src="{{.Avatar}}" alt="">
+        {{if .HasTurn}}<span class="sticker">ばん</span>{{else if .OnDeck}}<span class="sticker next">つぎ</span>{{end}}
+      </span>
+      <span class="seat-read">{{.Reading}}</span>
+      <span class="seat-name">{{.Name}}</span>
+      <span class="seat-meta">
+        {{if .Level}}<span class="chip">{{.Level}}</span>{{else}}<span class="chip muted">?</span>{{end}}
+        {{if and (not $.Viewer.Admin) (eq .Profile $.MeID)}}<span class="you">you</span>{{end}}
+      </span>
+    </div>
+    {{end}}{{else}}
+    <div class="table-empty">Nobody's here yet</div>
+    {{end}}
+  </div>
+  </div>
+
+  <div class="callout">
+    {{with .Snap.Turn}}
+      <div class="callout-turn">
+        <div>
+          <div class="callout-label">
+            {{if .Open}}{{if .Speaking}}Listening…{{else if $.MyTurn}}Speak now!{{else}}Answering{{end}}{{else}}Sensei is asking…{{end}}
+          </div>
+          <div class="callout-name">{{.Name}}<span>のばん</span></div>
+        </div>
+        {{if and $.MyTurn .Open}}<button class="btn done" data-on:click="@post('/api/turn/done')">{{if .Speaking}}Done{{else}}Pass{{end}}</button>{{end}}
+        {{if and .Open (not .Deadline.IsZero) (not .Speaking)}}
+        <div class="clock" style="--p: {{$.Percent}}"><span>{{$.Remaining}}<small>s</small></span></div>
+        {{end}}
+      </div>
+    {{else}}
+      {{with $.Latest}}
+      <p class="subtitle {{if eq .Who "Sensei"}}tutor{{end}}"><b>{{.Who}}</b>{{.Text}}</p>
+      {{else}}
+      <p class="subtitle quiet">{{if eq $.Snap.Status "live"}}Waiting for Sensei{{else if eq $.Snap.Status "connecting"}}Connecting…{{else}}Sensei is asleep{{end}}</p>
+      {{end}}
+    {{end}}
+  </div>
+</div>
+{{end}}
+
+{{define "chat-lines"}}
+<div id="chat-lines" class="lines">
+  <div>
+    {{range .Snap.Transcript}}
+    <p class="line {{if eq .Who "Sensei"}}tutor{{end}}"><b>{{.Who}}</b>{{.Text}}</p>
+    {{else}}
+    <p class="empty-line">No conversation yet.</p>
+    {{end}}
+  </div>
+</div>
+{{end}}

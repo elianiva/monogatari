@@ -1,0 +1,69 @@
+{{define "profile"}}{{template "head" .}}{{template "nav" .}}
+<main class="page narrow">
+  {{template "profile-form" .Data.User}}
+  {{template "notes" .Data.Notes}}
+</main>
+{{template "foot" .}}{{end}}
+
+{{define "student"}}{{template "head" .}}{{template "nav" .}}
+<main class="page narrow">
+  <a class="back" href="/students">← Students</a>
+  {{template "profile-form" .Data.User}}
+  {{template "notes" .Data.Notes}}
+  <div class="after">
+    <button class="btn danger" data-on:click="confirm('Delete {{.Data.User.Name}}?') && @delete('/api/users/{{.Data.User.ID}}')">Delete student</button>
+  </div>
+</main>
+{{template "foot" .}}{{end}}
+
+{{define "profile-form"}}
+<form class="profile" data-signals="{{userSignals .}}" data-on:submit__prevent="@post('/api/users/{{.ID}}')" data-indicator="saving">
+  <div class="idcard">
+    <div class="idcard-band"><b>学生証</b><span>Student card</span><span class="mono">No. {{printf "%04d" .ID}}</span></div>
+    <div class="idcard-body">
+      <span class="idcard-photo" data-text="($name.trim()[0] || '?').toUpperCase()">{{initials .Name}}</span>
+      <div class="idcard-main">
+        <ruby class="idcard-name"><span data-text="$name || '…'">{{.Name}}</span><rt data-text="$reading">{{.Reading}}</rt></ruby>
+        <span class="idcard-discord mono" data-text="$discord ? '@' + $discord : ''"></span>
+        <p class="idcard-goals" data-text="$goals">{{.Goals}}</p>
+      </div>
+      <span class="hanko" data-text="$level">{{.Level}}</span>
+    </div>
+  </div>
+
+  <div class="card form">
+    <div class="row">
+      <label class="field"><span>Name</span><input data-bind="name" required></label>
+      <label class="field"><span>How do you say it?</span><input data-bind="reading" placeholder="ブディ" lang="ja"></label>
+    </div>
+    <div class="field">
+      <span>Level</span>
+      <div class="level-pick">
+        {{range levels}}<button type="button" data-class:on="$level == '{{.}}'" data-on:click="$level = '{{.}}'">{{.}}</button>{{end}}
+      </div>
+    </div>
+    <label class="field"><span>Discord username</span><input data-bind="discord" placeholder="budi" autocapitalize="off"></label>
+    <label class="field"><span>Goals</span><textarea data-bind="goals" rows="3" placeholder="Casual talk, past tense"></textarea></label>
+    <div class="form-foot">
+      <button class="btn primary" type="submit" data-attr:disabled="$saving">Save</button>
+    </div>
+  </div>
+</form>
+{{end}}
+
+{{define "notes"}}
+{{if .}}
+<section class="notes">
+  <h2><span class="kana">きろく</span>Practice</h2>
+  <ul>
+    {{range .}}
+    <li class="note {{.Outcome}}">
+      <span class="note-mark"></span>
+      <span class="note-body"><b>{{.Target}}</b>{{if .Note}}<span>{{.Note}}</span>{{end}}</span>
+      <span class="note-when">{{.At.Format "Jan 2"}}</span>
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}
+{{end}}
