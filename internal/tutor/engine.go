@@ -118,6 +118,13 @@ func (e *Engine) logUsage(used *usage, model string, u *genai.UsageMetadata) {
 		return
 	}
 	cost := used.add(u, prices[model])
+	e.mu.Lock()
+	e.botUSD += cost
+	if e.lesson || e.wrapping {
+		e.lessonUSD += cost
+	}
+	e.mu.Unlock()
+	go e.Notify()
 	used.mu.Lock()
 	total, turns := used.usd, used.turns
 	used.mu.Unlock()
@@ -146,6 +153,7 @@ type Participant struct {
 	Speaking bool
 	HasTurn  bool
 	OnDeck   bool // announced as next
+	Out      bool // sitting out: not in the rotation, mic never forwarded
 }
 
 // Turn is the drill turn on screen.
@@ -170,6 +178,11 @@ type Line struct {
 type Snapshot struct {
 	Status        Status
 	Error         string
+	Lesson        bool // a lesson is running
+	Paused        bool
+	LessonUSD     float64
+	BotUSD        float64
+	Wrapping      bool // Sensei is giving the closing recap
 	Channel       string
 	Topic         string
 	TutorSpeaking bool
@@ -245,10 +258,19 @@ type Engine struct {
 	topicsUsed []string              // topics set this lesson
 	tries      int                   // answers the floor student gave since their turn was given
 	turn       *turnState
-	autoVAD    bool // this Gemini session ends answers with its own voice detection
-	hybrid     bool // the hybrid engine (text model + TTS) runs instead of Live
-	replying   bool // Gemini is sending a reply that has not completed or been interrupted
-	stale      bool // a student took the turn back mid-reply; drop that reply until Gemini stops it
+	autoVAD    bool                  // this Gemini session ends answers with its own voice detection
+	hybrid     bool                  // the hybrid engine (text model + TTS) runs instead of Live
+	lesson     bool                  // a lesson is running: turns are given and mics open
+	wrapping   bool                  // the closing recap is playing; the lesson ends when it does
+	fresh      bool                  // the next model session starts without the old one's history
+	sittingOut map[snowflake.ID]bool // students the admin or they themselves took out of the lesson
+	paused     bool                  // the lesson is on a break: no turns, no mics, Sensei muted
+	lessonAt   time.Time
+	lessonUSD  float64                              // model and speech cost of the running lesson
+	botUSD     float64                              // cost since the bot joined the call
+	lessonWho  map[snowflake.ID]store.LessonStudent // students who played in the lesson
+	replying   bool                                 // Gemini is sending a reply that has not completed or been interrupted
+	stale      bool                                 // a student took the turn back mid-reply; drop that reply until Gemini stops it
 	// Tool results wait until Sensei's reply ends: if the reply never asked the
 	// picked student, the results go back with a prompt to speak.
 	pendingResp []*genai.FunctionResponse
@@ -273,6 +295,8 @@ func New(st *store.Store) *Engine {
 		logger: slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, logs), &slog.HandlerOptions{Level: logLevel()})),
 		subs:   map[chan struct{}]struct{}{},
 		status: Offline,
+
+		sittingOut: map[snowflake.ID]bool{},
 	}
 }
 
@@ -348,11 +372,11 @@ func (e *Engine) Start() error {
 	e.decoders = map[snowflake.ID]*opus.Decoder{}
 	e.heard = map[snowflake.ID]time.Time{}
 	e.members = map[snowflake.ID]discord.Member{}
-	e.rot = newRotation()
-	e.ended, e.loudRun = nil, map[snowflake.ID]int{}
-	e.topic, e.topicHeard, e.topicTurns, e.topicsUsed, e.tries = "", map[snowflake.ID]bool{}, 0, nil, 0
-	e.prev, e.lastFloor = nil, nil
-	e.turn, e.transcript = nil, nil
+	e.loudRun = map[snowflake.ID]int{}
+	e.resetLessonLocked()
+	e.lesson, e.wrapping, e.fresh, e.paused = false, false, false, false
+	e.transcript, e.botUSD, e.lessonUSD = nil, 0, 0
+	e.sittingOut = map[snowflake.ID]bool{}
 	done := e.done
 	e.mu.Unlock()
 	e.Notify()
@@ -402,6 +426,14 @@ func (e *Engine) run(ctx context.Context, s store.Settings) error {
 			e.mu.Lock()
 			if e.members != nil {
 				e.members[ev.Member.User.ID] = ev.Member
+			}
+			// Someone who joins the channel mid-lesson waits until an admin or
+			// they themselves add them, so the rotation does not change under Sensei.
+			joined := ev.VoiceState.ChannelID != nil && *ev.VoiceState.ChannelID == e.channelID &&
+				(ev.OldVoiceState.ChannelID == nil || *ev.OldVoiceState.ChannelID != e.channelID)
+			if joined && (e.lesson || e.wrapping) && !ev.Member.User.Bot {
+				e.sittingOut[ev.Member.User.ID] = true
+				e.logger.Info("late joiner is sitting out", "user", ev.Member.User.Username)
 			}
 			e.mu.Unlock()
 			e.Notify()
@@ -682,38 +714,44 @@ func (e *Engine) recordResultLocked(args map[string]any) {
 // what they did lately, what to review, and whether to raise or lower difficulty.
 func coaching(notes []store.Note) map[string]any {
 	out := map[string]any{}
-	var recent []string
-	for _, n := range notes[:min(5, len(notes))] {
-		line := n.Target + ": " + n.Outcome
-		if n.Note != "" {
-			line += " (" + n.Note + ")"
-		}
-		recent = append(recent, line)
-	}
-	out["recent"] = recent
-
-	// A target is due for review when its latest result was weak.
-	seen := map[string]bool{}
+	// Recap notes from earlier lessons are things to practise, not graded answers.
+	var graded []store.Note
 	var review []string
+	seen := map[string]bool{}
 	for _, n := range notes {
 		key := strings.ToLower(n.Target)
+		if n.Outcome != store.ReviewOutcome {
+			graded = append(graded, n)
+		}
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		if (n.Outcome == "needed_help" || n.Outcome == "missed") && len(review) < 3 {
+		// A target is due for review when its latest result was weak.
+		if (n.Outcome == "needed_help" || n.Outcome == "missed" || n.Outcome == store.ReviewOutcome) && len(review) < 3 {
 			review = append(review, n.Target)
 		}
 	}
 	if len(review) > 0 {
 		out["review"] = review
 	}
-
+	var recent []string
+	for _, n := range graded[:min(5, len(graded))] {
+		line := n.Target + ": " + n.Outcome
+		if n.Note != "" {
+			line += " (" + n.Note + ")"
+		}
+		recent = append(recent, line)
+	}
+	if len(recent) > 0 {
+		out["recent"] = recent
+	}
 	good := func(o string) bool { return o == "correct" || o == "self_corrected" }
 	switch {
-	case !good(notes[0].Outcome):
+	case len(graded) == 0:
+	case !good(graded[0].Outcome):
 		out["adjust"] = "easier: last answer was weak, give a simpler question or a hint first"
-	case len(notes) >= 2 && notes[0].Outcome == "correct" && notes[1].Outcome == "correct":
+	case len(graded) >= 2 && graded[0].Outcome == "correct" && graded[1].Outcome == "correct":
 		out["adjust"] = "harder: two correct in a row, step up one level"
 	}
 	return out
@@ -781,7 +819,7 @@ func (e *Engine) geminiLoop(ctx context.Context, s store.Settings) {
 					e.setStatus(Connecting, "Fish Audio needs an API key. Add it in Settings.")
 					return
 				}
-				fish = &fishVoice{key: s.FishKey, voice: cmp.Or(s.Live.FishVoice, DefaultFishVoice), model: cmp.Or(s.Live.FishModel, "s3-pro-free")}
+				fish = &fishVoice{key: s.FishKey, voice: cmp.Or(s.Live.FishVoice, DefaultFishVoice), model: cmp.Or(s.Live.FishModel, "s3-pro")}
 				model = hybridModel + " + fish " + fish.model
 			}
 			e.mu.Lock()
@@ -818,6 +856,11 @@ func (e *Engine) geminiLoop(ctx context.Context, s store.Settings) {
 		e.logger.Info("gemini session open", "model", model, "resumed", handle != "")
 
 		handle = e.receive(ctx, sess, handle, &used)
+		e.mu.Lock()
+		if e.fresh {
+			handle, e.fresh = "", false // the lesson ended: the next one starts clean
+		}
+		e.mu.Unlock()
 
 		e.sendMu.Lock()
 		if e.session == sess {
@@ -909,7 +952,10 @@ func (e *Engine) handleContent(sc *genai.LiveServerContent) {
 	if sc.Interrupted && p != nil {
 		p.Clear()
 	}
-	if sc.ModelTurn != nil && p != nil && !stale {
+	e.mu.Lock()
+	paused := e.paused
+	e.mu.Unlock()
+	if sc.ModelTurn != nil && p != nil && !stale && !paused {
 		for _, part := range sc.ModelTurn.Parts {
 			if part.InlineData != nil && strings.HasPrefix(part.InlineData.MIMEType, "audio/pcm") {
 				p.Push(bytesPCM(part.InlineData.Data))
@@ -945,6 +991,12 @@ func (e *Engine) handleContent(sc *genai.LiveServerContent) {
 		e.awaitSpeak = 0
 		e.mu.Unlock()
 		speak := e.flushToolResponses()
+		e.mu.Lock()
+		wrapped := e.wrapping && spoke
+		e.mu.Unlock()
+		if wrapped {
+			e.endLesson(false) // the recap is queued; let it play out
+		}
 		if waiting && !spoke && !speak {
 			speak = true // the stalled reply ended empty; Sensei asks in the next one
 		}
@@ -962,7 +1014,7 @@ func (e *Engine) handleContent(sc *genai.LiveServerContent) {
 		} else if t != nil && t.answered {
 			t.answered, t.FollowUp = false, true
 			e.logger.Info("floor stays with last student", "student", t.Name)
-		} else if t == nil && e.lastFloor != nil && e.inCallLocked(e.lastFloor.UserID) {
+		} else if t == nil && e.lesson && e.lastFloor != nil && e.inCallLocked(e.lastFloor.UserID) {
 			e.turnSeq++
 			e.turn = &turnState{Turn: Turn{ID: e.turnSeq, UserID: e.lastFloor.UserID, Name: e.lastFloor.Name, Phase: "answer", FollowUp: true}, profile: e.lastFloor.Profile}
 			e.logger.Info("floor stays with last student", "student", e.lastFloor.Name)
@@ -1317,6 +1369,9 @@ func (e *Engine) assignTurn(args map[string]any) (res map[string]any, refused bo
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if !e.lesson || e.paused {
+		return map[string]any{"error": "Refused: no lesson is running. Say nothing."}, true
+	}
 	if t := e.turn; t != nil && !t.answered && (!t.FollowUp || t.started) {
 		who := e.spoken(t.Name)
 		return map[string]any{"error": "Refused: " + who + " has not answered yet. Stop talking and wait for " + who + "'s answer. Call next_turn only after you have heard the answer and given your feedback."}, true
@@ -1380,6 +1435,7 @@ func (e *Engine) assignTurn(args map[string]any) (res map[string]any, refused bo
 	}
 	e.turnSeq++
 	e.turn = &turnState{Turn: Turn{ID: e.turnSeq, UserID: pick.UserID, Name: pick.Name, Phase: "prompt"}, profile: pick.Profile}
+	e.lessonWho[pick.UserID] = store.LessonStudent{Profile: pick.Profile, Name: pick.Name}
 	go e.Notify()
 	e.logger.Info("turn given", "student", pick.Name, "round", e.rot.round, "come_back", comeBack, "on_deck", nameOf(byID, e.rot.onDeck))
 
@@ -1642,7 +1698,7 @@ func (e *Engine) tick() {
 	now := time.Now()
 	e.mu.Lock()
 	t, p := e.turn, e.player
-	if t == nil || t.Phase != "answer" || p == nil {
+	if t == nil || t.Phase != "answer" || p == nil || e.paused {
 		e.mu.Unlock()
 		return
 	}
@@ -1749,8 +1805,32 @@ func (e *Engine) endTurnLocked(note string) {
 
 // ---- Admin controls ----
 
-// Begin asks the tutor to open the lesson.
-func (e *Engine) Begin() {
+// Begin starts a lesson with the students who are playing: a new rotation,
+// a new topic, and an empty transcript.
+func (e *Engine) Begin() error {
+	players := e.participants()
+	e.mu.Lock()
+	switch {
+	case e.status != Live:
+		e.mu.Unlock()
+		return errors.New("Sensei is not connected yet.")
+	case e.lesson || e.wrapping:
+		e.mu.Unlock()
+		return errors.New("A lesson is already running.")
+	case len(players) == 0:
+		e.mu.Unlock()
+		return errors.New("Nobody is playing. Add someone to the lesson first.")
+	}
+	e.resetLessonLocked()
+	e.transcript, e.lesson, e.paused = nil, true, false
+	e.lessonAt, e.lessonUSD = time.Now(), 0
+	e.lessonWho = map[snowflake.ID]store.LessonStudent{}
+	for _, p := range players {
+		e.lessonWho[p.UserID] = store.LessonStudent{Profile: p.Profile, Name: p.Name}
+	}
+	e.mu.Unlock()
+	e.logger.Info("lesson started", "students", len(players))
+	e.Notify()
 	if e.isHybrid() {
 		e.mu.Lock()
 		topic := e.suggestTopicLocked()
@@ -1761,7 +1841,7 @@ func (e *Engine) Begin() {
 		}
 		e.sendText("(The lesson is starting. Greet everyone in one short sentence, say today's topic, \"" + topic + "\" (or a close variant that fits today's focus), and ask the first student one question about it by name." + first +
 			" End the reply with the line TOPIC: and the topic, then the line NEXT: {}.)")
-		return
+		return nil
 	}
 	first := ""
 	if next := e.upNext(0); next != "" {
@@ -1771,6 +1851,90 @@ func (e *Engine) Begin() {
 	topic := e.suggestTopicLocked()
 	e.mu.Unlock()
 	e.sendText("(The lesson is starting. Call set_topic with \"" + topic + "\" (or a close variant that fits today's focus), greet everyone in one short sentence and say the topic, then call next_turn." + first + ")")
+	return nil
+}
+
+// EndLesson stops the lesson now and keeps the bot in the call. Sensei stops
+// talking, no mic opens, and the model session restarts without the
+// lesson's history, so the next lesson starts clean.
+func (e *Engine) EndLesson() { e.endLesson(true) }
+
+func (e *Engine) endLesson(cut bool) {
+	e.mu.Lock()
+	if !e.lesson && !e.wrapping {
+		e.mu.Unlock()
+		return
+	}
+	e.lesson, e.wrapping, e.fresh, e.paused = false, false, true, false
+	e.turn, e.lastFloor, e.ended, e.undo = nil, nil, nil, nil
+	e.pendingResp, e.replyText, e.askNames = nil, "", nil
+	e.respGen++
+	e.sittingOut = map[snowflake.ID]bool{} // everyone in the call plays in the next lesson
+	p := e.player
+	l := store.Lesson{Started: e.lessonAt, Ended: time.Now(), Topics: slices.Clone(e.topicsUsed), CostUSD: e.lessonUSD}
+	for _, w := range e.lessonWho {
+		l.Students = append(l.Students, w)
+	}
+	for _, line := range e.transcript {
+		if strings.TrimSpace(line.Text) != "" {
+			l.Transcript = append(l.Transcript, store.LessonLine{Who: line.Who, Text: strings.TrimSpace(line.Text)})
+		}
+	}
+	e.mu.Unlock()
+	go e.saveLesson(l)
+	if cut && p != nil {
+		p.Clear()
+	}
+	e.sendMu.Lock()
+	if e.session != nil {
+		e.session.Close() // geminiLoop reconnects; fresh drops the old history
+	}
+	e.sendMu.Unlock()
+	e.logger.Info("lesson ended", "cut_audio", cut)
+	e.Notify()
+}
+
+// resetLessonLocked clears the turn, rotation, and topic state of the last
+// lesson. Call with e.mu held.
+func (e *Engine) resetLessonLocked() {
+	e.rot = newRotation()
+	e.ended, e.prev, e.lastFloor, e.turn, e.undo = nil, nil, nil, nil, nil
+	e.topic, e.planned, e.topicHeard, e.topicTurns, e.topicsUsed, e.tries = "", "", map[snowflake.ID]bool{}, 0, nil, 0
+}
+
+// SetSittingOut takes a student out of the lesson or brings them back. A
+// student who sits out leaves the rotation, and their mic is never forwarded.
+// If it is their turn, the turn ends.
+func (e *Engine) SetSittingOut(userID snowflake.ID, out bool) {
+	e.mu.Lock()
+	if out == e.sittingOut[userID] {
+		e.mu.Unlock()
+		return
+	}
+	if !out {
+		delete(e.sittingOut, userID)
+		e.mu.Unlock()
+		e.logger.Info("student joined the lesson", "user", userID)
+		e.Notify()
+		return
+	}
+	e.sittingOut[userID] = true
+	if e.ended != nil && e.ended.UserID == userID {
+		e.ended = nil
+	}
+	if e.lastFloor != nil && e.lastFloor.UserID == userID {
+		e.lastFloor = nil
+	}
+	if e.rot != nil && e.rot.onDeck == userID {
+		e.rot.onDeck = 0
+	}
+	e.logger.Info("student is sitting out", "user", userID)
+	if t := e.turn; t != nil && t.UserID == userID {
+		e.endTurnLocked("(" + e.spoken(t.Name) + " is sitting out now. Move on to the next student.)") // releases e.mu
+		return
+	}
+	e.mu.Unlock()
+	e.Notify()
 }
 
 func (e *Engine) isHybrid() bool {
@@ -1881,10 +2045,15 @@ func (e *Engine) upNext(current snowflake.ID) string {
 // WrapUp closes any unanswered turn and asks the tutor for the closing recap.
 func (e *Engine) WrapUp() {
 	e.mu.Lock()
+	if !e.lesson {
+		e.mu.Unlock()
+		return
+	}
 	if t := e.turn; t != nil && !t.started {
 		e.turn = nil
 	}
 	e.lastFloor = nil
+	e.lesson, e.wrapping = false, true
 	e.mu.Unlock()
 	e.Notify()
 	rule := "Do not call any tools."
@@ -1946,14 +2115,29 @@ func (e *Engine) Reconfigure() {
 
 // inCallLocked reports whether a user is still in the voice channel. Call with e.mu held.
 func (e *Engine) inCallLocked(userID snowflake.ID) bool {
-	if e.client == nil {
+	if e.client == nil || e.sittingOut[userID] {
 		return false
 	}
 	vs, ok := e.client.Caches.VoiceState(e.guildID, userID)
 	return ok && vs.ChannelID != nil && *vs.ChannelID == e.channelID
 }
 
+// participants returns the students playing in the lesson: everyone in the
+// voice channel except those sitting out.
 func (e *Engine) participants() []Participant {
+	all := e.inChannel()
+	out := all[:0]
+	for _, p := range all {
+		if !p.Out {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// inChannel returns everyone in the voice channel, with Out set for those
+// sitting out.
+func (e *Engine) inChannel() []Participant {
 	e.mu.Lock()
 	client, guildID, channelID := e.client, e.guildID, e.channelID
 	e.mu.Unlock()
@@ -1981,6 +2165,9 @@ func (e *Engine) participants() []Participant {
 			Username: m.User.Username,
 			Avatar:   m.EffectiveAvatarURL(discord.WithSize(128)),
 		}
+		e.mu.Lock()
+		p.Out = e.sittingOut[vs.UserID]
+		e.mu.Unlock()
 		for _, u := range users {
 			if (u.Discord != "" && strings.EqualFold(u.Discord, p.Username)) || strings.EqualFold(u.Name, p.Name) {
 				p.Name, p.Reading, p.Level, p.Profile = u.Name, u.Reading, u.Level, u.ID
@@ -1994,10 +2181,10 @@ func (e *Engine) participants() []Participant {
 }
 
 func (e *Engine) Snapshot() Snapshot {
-	parts := e.participants()
+	parts := e.inChannel()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	snap := Snapshot{Status: e.status, Error: e.err, Channel: e.channel}
+	snap := Snapshot{Status: e.status, Error: e.err, Channel: e.channel, Lesson: e.lesson, Wrapping: e.wrapping, Paused: e.paused, LessonUSD: e.lessonUSD, BotUSD: e.botUSD}
 	if e.player != nil {
 		snap.TutorSpeaking = e.player.Busy()
 	}
@@ -2009,7 +2196,7 @@ func (e *Engine) Snapshot() Snapshot {
 	for i := range parts {
 		parts[i].Speaking = now.Sub(e.heard[parts[i].UserID]) < speakingGlow
 		parts[i].HasTurn = snap.Turn != nil && snap.Turn.UserID == parts[i].UserID
-		parts[i].OnDeck = e.rot != nil && e.rot.onDeck == parts[i].UserID && !parts[i].HasTurn
+		parts[i].OnDeck = e.lesson && e.rot != nil && e.rot.onDeck == parts[i].UserID && !parts[i].HasTurn && !parts[i].Out
 	}
 	snap.Participants = parts
 	snap.Transcript = append([]Line(nil), e.transcript...)

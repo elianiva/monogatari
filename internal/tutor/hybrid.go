@@ -422,7 +422,12 @@ func (h *hybridSession) speakOnce(ctx context.Context, id int, text string, star
 		if sent {
 			h.onUsage(h.fish.model, fishUsage(text))
 		}
-		return sent, err
+		if err == nil || sent || ctx.Err() != nil {
+			return sent, err
+		}
+		// Fish failed before any audio: speak this reply with Gemini TTS, so
+		// the lesson does not go silent.
+		h.logger.Warn("fish speech failed, using Gemini TTS for this reply", "err", err)
 	}
 	cfg := &genai.GenerateContentConfig{ResponseModalities: []string{"AUDIO"}, SpeechConfig: h.speech}
 	var usage *genai.UsageMetadata

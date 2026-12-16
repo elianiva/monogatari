@@ -176,6 +176,12 @@ input.mono { font-size: 15px; }
 .seat.turn { scale: 1.12; }
 .seat.turn .avatar { box-shadow: 0 0 0 4px var(--surface), 0 0 0 9px var(--hl); }
 .seat.waiting { opacity: .4; }
+.seat.tap { cursor: pointer; }
+.seat.tap:hover .avatar { scale: 1.06; }
+.seat .avatar { transition: box-shadow .2s, scale .2s var(--ease), filter .3s; }
+.seat.out { opacity: .45; }
+.seat.out .avatar { filter: grayscale(1); box-shadow: 0 0 0 4px var(--surface), 0 0 0 8px var(--line); }
+.sticker.rest { background: var(--faint); box-shadow: 0 3px 0 var(--ink-soft); }
 .seat.ondeck .avatar { box-shadow: 0 0 0 4px var(--surface), 0 0 0 8px var(--yellow); }
 .sticker.next { background: var(--yellow); color: #fff; box-shadow: 0 3px 0 var(--yellow-dark); }
 .sticker { position: absolute; left: 50%; translate: -50% 0; white-space: nowrap; border-radius: 10px; color: #fff; font-weight: 900; bottom: calc(100% + 14px); height: 28px; padding: 0 12px; line-height: 28px; font-size: 14px; background: var(--hl); box-shadow: 0 3px 0 var(--hl-dark); }
@@ -379,3 +385,30 @@ input.mono { font-size: 15px; }
   .dock { left: 14px; bottom: 14px; }
   .chat-toggle { right: 14px; bottom: 14px; }
 }
+
+/* Seat menu */
+.seat.menu { z-index: 6; }
+.seat-menu { position: absolute; top: calc(100% + 8px); left: 50%; translate: -50% 0; display: grid; gap: 8px; padding: 10px; background: var(--surface); border: 2px solid var(--line); border-radius: 18px; box-shadow: 0 4px 0 var(--line); z-index: 6; }
+.seat-menu .btn { white-space: nowrap; }
+.seat.out:has(.seat-menu:not([style*="none"])) { opacity: 1; }
+
+/* Cost meter */
+.meter { position: absolute; right: 28px; bottom: 24px; z-index: 4; display: inline-flex; align-items: baseline; gap: 6px; height: 30px; padding: 0 12px; border-radius: 10px; background: var(--bg2); color: var(--faint); font-weight: 800; font-size: 13px; line-height: 30px; }
+.meter b { color: var(--ink-soft); font-size: 15px; }
+
+/* Lessons */
+.lesson-list { display: grid; gap: 14px; }
+.lesson-row { display: flex; align-items: center; gap: 16px; padding: 18px 22px; border-radius: 20px; background: var(--bg2); color: inherit; text-decoration: none; transition: scale .2s var(--ease); }
+.lesson-row:hover { scale: 1.01; }
+.lesson-when { font-weight: 900; font-size: 18px; min-width: 170px; }
+.lesson-sub { flex: 1; color: var(--ink-soft); font-weight: 700; }
+.lesson-who { display: flex; gap: 6px; flex-wrap: wrap; }
+.recaps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin: 24px 0 40px; }
+.recap { padding: 20px; border-radius: 20px; background: var(--bg2); }
+.recap h3 { margin: 0 0 12px; font-size: 20px; }
+.recap p { margin: 6px 0; }
+.recap .good b { color: var(--green-dark); }
+.recap .todo b { color: var(--yellow-dark); }
+.recap ul { margin: 12px 0 0; padding-left: 18px; color: var(--ink-soft); }
+.lesson-lines { max-height: none; overflow: visible; padding: 0; }
+.lesson-row .chip { background: var(--surface); }

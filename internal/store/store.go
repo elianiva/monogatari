@@ -38,7 +38,7 @@ type Live struct {
 	Engine             string `json:"engine"`             // "": Gemini Live; "hybrid": Hydrogen hears each answer, a TTS model speaks
 	TTS                string `json:"tts"`                // hybrid only. "": Gemini Flash-Lite TTS; "fish": Fish Audio
 	FishVoice          string `json:"fishVoice"`          // Fish voice ID; empty is tutor.DefaultFishVoice
-	FishModel          string `json:"fishModel"`          // s3-pro-free (empty) or s3-pro
+	FishModel          string `json:"fishModel"`          // s3-pro (empty) or s3-pro-free
 	Language           string `json:"language"`           // speech language code, e.g. ja-JP
 	Speed              string `json:"speed"`              // playback speed, 0.5 to 1; empty is 1
 	AffectiveDialog    bool   `json:"affectiveDialog"`    // adapt tone to the speaker's emotion
@@ -255,7 +255,17 @@ CREATE TABLE IF NOT EXISTS notes (
 	note TEXT NOT NULL DEFAULT '',
 	at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, id);`)
+CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, id);
+CREATE TABLE IF NOT EXISTS lessons (
+	id INTEGER PRIMARY KEY,
+	started TEXT NOT NULL,
+	ended TEXT NOT NULL,
+	topics TEXT NOT NULL DEFAULT '',
+	cost REAL NOT NULL DEFAULT 0,
+	students TEXT NOT NULL DEFAULT '[]',
+	transcript TEXT NOT NULL DEFAULT '[]',
+	recap TEXT NOT NULL DEFAULT '[]'
+);`)
 	if err != nil {
 		return nil, err
 	}
@@ -420,6 +430,130 @@ func (s *Store) AddNote(userID int64, n Note) error {
 // Notes returns a student's latest notes, newest first.
 func (s *Store) Notes(userID int64, limit int) ([]Note, error) {
 	rows, err := s.db.Query(`SELECT target, outcome, note, at FROM notes WHERE user_id = ? ORDER BY id DESC LIMIT ?`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Note
+	for rows.Next() {
+		var n Note
+		if err := rows.Scan(&n.Target, &n.Outcome, &n.Note, &n.At); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+// ReviewOutcome marks a note made from a lesson recap: something to practise
+// next time. It is not a graded answer.
+const ReviewOutcome = "review"
+
+// Lesson is one finished lesson, kept so students can look back at it.
+type Lesson struct {
+	ID         int64
+	Started    time.Time
+	Ended      time.Time
+	Topics     []string
+	CostUSD    float64
+	Students   []LessonStudent
+	Transcript []LessonLine
+	Recap      []Recap
+}
+
+type LessonStudent struct {
+	Profile int64  `json:"profile"`
+	Name    string `json:"name"`
+}
+
+type LessonLine struct {
+	Who  string `json:"who"`
+	Text string `json:"text"`
+}
+
+// Recap is Sensei's closing note for one student.
+type Recap struct {
+	Profile  int64  `json:"profile"`
+	Name     string `json:"name"`
+	DidWell  string `json:"did_well"`
+	Practise string `json:"practise"`
+}
+
+// Has reports whether a student took part in the lesson.
+func (l Lesson) Has(profile int64) bool {
+	for _, s := range l.Students {
+		if s.Profile == profile {
+			return true
+		}
+	}
+	return false
+}
+
+const lessonTime = "2006-01-02 15:04:05"
+
+func (s *Store) AddLesson(l Lesson) (int64, error) {
+	j := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	res, err := s.db.Exec(`INSERT INTO lessons(started, ended, topics, cost, students, transcript, recap) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		l.Started.UTC().Format(lessonTime), l.Ended.UTC().Format(lessonTime), strings.Join(l.Topics, "\n"), l.CostUSD,
+		j(l.Students), j(l.Transcript), j(l.Recap))
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// SetLessonRecap stores the recap and adds the cost of making it.
+func (s *Store) SetLessonRecap(id int64, recap []Recap, extraUSD float64) error {
+	b, _ := json.Marshal(recap)
+	_, err := s.db.Exec(`UPDATE lessons SET recap = ?, cost = cost + ? WHERE id = ?`, string(b), extraUSD, id)
+	return err
+}
+
+// Lessons returns the latest lessons, newest first.
+func (s *Store) Lessons(limit int) ([]Lesson, error) {
+	rows, err := s.db.Query(`SELECT id, started, ended, topics, cost, students, transcript, recap FROM lessons ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Lesson
+	for rows.Next() {
+		l, err := scanLesson(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Lesson(id int64) (Lesson, error) {
+	return scanLesson(s.db.QueryRow(`SELECT id, started, ended, topics, cost, students, transcript, recap FROM lessons WHERE id = ?`, id))
+}
+
+func scanLesson(r interface{ Scan(...any) error }) (Lesson, error) {
+	var l Lesson
+	var started, ended, topics, students, transcript, recap string
+	if err := r.Scan(&l.ID, &started, &ended, &topics, &l.CostUSD, &students, &transcript, &recap); err != nil {
+		return l, err
+	}
+	l.Started, _ = time.Parse(lessonTime, started)
+	l.Ended, _ = time.Parse(lessonTime, ended)
+	for _, t := range strings.Split(topics, "\n") {
+		if t != "" {
+			l.Topics = append(l.Topics, t)
+		}
+	}
+	json.Unmarshal([]byte(students), &l.Students)
+	json.Unmarshal([]byte(transcript), &l.Transcript)
+	json.Unmarshal([]byte(recap), &l.Recap)
+	return l, nil
+}
+
+// LessonNotes returns the notes a student got during a lesson, oldest first.
+func (s *Store) LessonNotes(profile int64, l Lesson) ([]Note, error) {
+	rows, err := s.db.Query(`SELECT target, outcome, note, at FROM notes WHERE user_id = ? AND at >= ? AND at <= ? AND outcome != ? ORDER BY id`,
+		profile, l.Started.UTC().Format(lessonTime), l.Ended.UTC().Format(lessonTime), ReviewOutcome)
 	if err != nil {
 		return nil, err
 	}

@@ -287,3 +287,19 @@ func TestSplitControl(t *testing.T) {
 		t.Errorf("bare next = %v", calls)
 	}
 }
+
+// A recap item is something to practise, not a graded answer: it must come
+// back as review without making the next question easier.
+func TestCoachingTreatsRecapAsReview(t *testing.T) {
+	c := coaching([]store.Note{
+		{Target: "particle で for places", Outcome: store.ReviewOutcome},
+		{Target: "past tense", Outcome: "correct"},
+		{Target: "counters", Outcome: "correct"},
+	})
+	if r, _ := c["review"].([]string); len(r) != 1 || r[0] != "particle で for places" {
+		t.Errorf("review = %v", c["review"])
+	}
+	if c["adjust"] != "harder: two correct in a row, step up one level" {
+		t.Errorf("adjust = %v", c["adjust"])
+	}
+}

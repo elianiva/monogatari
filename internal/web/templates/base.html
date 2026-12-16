@@ -27,6 +27,7 @@
     {{else}}
     <a href="/profile" class="dock-item c1 {{if eq .Nav "profile"}}here{{end}}"><b>私</b>Profile</a>
     {{end}}
+    <a href="/lessons" class="dock-item c4 {{if or (eq .Nav "lessons") (eq .Nav "lesson")}}here{{end}}"><b>授業</b>Lessons</a>
     <button class="dock-item ink" data-on:click="@post('/logout')"><b>またね</b>Sign out</button>
   </div>
   <button class="dock-btn" data-on:click="$menu = !$menu" aria-label="Menu">

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/disgoorg/snowflake/v2"
 	"github.com/starfederation/datastar-go/datastar"
 
 	"github.com/elianiva/sensei/internal/store"
@@ -56,8 +57,11 @@ func New(st *store.Store, eng *tutor.Engine, adminPassword string) (*Server, err
 		"json":     toJSON,
 		"contains": strings.Contains,
 		"mod":      func(a, b int) int { return a % b },
+		"usd":      func(v float64) string { return fmt.Sprintf("$%.2f", v) },
+		"when":     func(t time.Time) string { return t.Local().Format("Mon 2 Jan, 15:04") },
+		"mins":     func(a, b time.Time) int { return int(b.Sub(a).Minutes() + 0.5) },
 		"pageLabel": func(nav string) string {
-			return map[string]string{"room": "Room", "profile": "Profile", "students": "Students", "student": "Students", "settings": "Settings", "logs": "Logs"}[nav]
+			return map[string]string{"room": "Room", "profile": "Profile", "students": "Students", "student": "Students", "settings": "Settings", "logs": "Logs", "lessons": "Lessons", "lesson": "Lessons"}[nav]
 		},
 		"userSignals": func(u store.User) string {
 			return toJSON(map[string]string{"name": u.Name, "reading": u.Reading, "discord": u.Discord, "level": u.Level, "goals": u.Goals})
@@ -113,6 +117,9 @@ func (s *Server) Handler() http.Handler {
 		}
 	}))
 	mux.HandleFunc("POST /api/users/{id}", s.auth(false, s.saveUser))
+	mux.HandleFunc("POST /api/seat/{id}/{action}", s.auth(false, s.seatAction))
+	mux.HandleFunc("GET /lessons", s.auth(false, s.lessonsPage))
+	mux.HandleFunc("GET /lessons/{id}", s.auth(false, s.lessonPage))
 
 	mux.HandleFunc("GET /students", s.auth(true, s.studentsPage))
 	mux.HandleFunc("GET /students/{id}", s.auth(true, s.profilePage))
@@ -252,12 +259,18 @@ type roomData struct {
 	MyTurn    bool
 	MeID      int64
 	TurnIndex int         // seat of the student with the turn, for the pointer
+	Playing   int         // students in the call who are not sitting out
 	Latest    *tutor.Line // newest transcript line, shown as a subtitle
 }
 
 func (s *Server) roomData(v Viewer) roomData {
 	snap := s.engine.Snapshot()
 	d := roomData{Viewer: v, Snap: snap, MeID: v.UserID}
+	for _, p := range snap.Participants {
+		if !p.Out {
+			d.Playing++
+		}
+	}
 	if n := len(snap.Transcript); n > 0 {
 		d.Latest = &snap.Transcript[n-1]
 	}
@@ -321,12 +334,95 @@ func (s *Server) botAction(w http.ResponseWriter, r *http.Request, v Viewer) {
 	case "stop":
 		s.engine.Stop()
 	case "begin":
-		s.engine.Begin()
+		if err := s.engine.Begin(); err != nil {
+			s.toast(sse, err.Error(), true)
+		}
+	case "end":
+		s.engine.EndLesson()
+	case "pause":
+		s.engine.Pause()
+	case "resume":
+		s.engine.Resume()
 	case "skip":
 		s.engine.Skip()
 	case "wrap":
 		s.engine.WrapUp()
 	}
+}
+
+// seatAction runs a seat menu item. "out" takes a student out of the lesson
+// or brings them back: an admin for anyone, a student for their own seat.
+// "give" (admin only) hands them the floor now.
+func (s *Server) seatAction(w http.ResponseWriter, r *http.Request, v Viewer) {
+	id, err := snowflake.Parse(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	sse := datastar.NewSSE(w, r)
+	for _, p := range s.engine.Snapshot().Participants {
+		if p.UserID != id {
+			continue
+		}
+		switch action := r.PathValue("action"); {
+		case action == "out" && (v.Admin || (v.UserID != 0 && p.Profile == v.UserID)):
+			s.engine.SetSittingOut(id, !p.Out)
+			return
+		case action == "give" && v.Admin:
+			if err := s.engine.GiveTurn(id); err != nil {
+				s.toast(sse, err.Error(), true)
+			}
+			return
+		}
+	}
+	s.toast(sse, "You can only change your own seat.", true)
+}
+
+// ---- Lessons ----
+
+type lessonView struct {
+	store.Lesson
+	Notes map[string][]store.Note // by student name, only for the students the viewer may see
+}
+
+func (s *Server) lessonsPage(w http.ResponseWriter, r *http.Request, v Viewer) {
+	all, err := s.store.Lessons(100)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var mine []store.Lesson
+	for _, l := range all {
+		if v.Admin || l.Has(v.UserID) {
+			mine = append(mine, l)
+		}
+	}
+	s.render(w, r, "lessons", v, mine)
+}
+
+func (s *Server) lessonPage(w http.ResponseWriter, r *http.Request, v Viewer) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	l, err := s.store.Lesson(id)
+	if err != nil || !(v.Admin || l.Has(v.UserID)) {
+		http.Redirect(w, r, "/lessons", http.StatusSeeOther)
+		return
+	}
+	d := lessonView{Lesson: l, Notes: map[string][]store.Note{}}
+	for _, st := range l.Students {
+		if st.Profile != 0 && (v.Admin || st.Profile == v.UserID) {
+			d.Notes[st.Name], _ = s.store.LessonNotes(st.Profile, l)
+		}
+	}
+	if !v.Admin { // a student sees only their own recap
+		var own []store.Recap
+		for _, rc := range l.Recap {
+			if rc.Profile == v.UserID {
+				own = append(own, rc)
+			}
+		}
+		d.Recap = own
+	}
+	s.render(w, r, "lesson", v, d)
 }
 
 // ---- Profiles ----

@@ -1,5 +1,5 @@
 {{define "room"}}{{template "head" .}}{{template "nav" .}}
-<main class="room-page" data-signals="{chat: false}" data-init="@get('/sse/room')">
+<main class="room-page" data-signals="{chat: false, seat: ''}" data-init="@get('/sse/room')">
   {{template "room-body" .Data}}
   <aside class="chat" data-class:open="$chat">
     <div class="chat-inner">
@@ -30,17 +30,27 @@
     <div class="actions">
       {{if eq .Snap.Status "offline"}}
       <button class="btn primary" data-on:click="@post('/api/bot/start')">Start bot</button>
+      {{else if .Snap.Lesson}}
+      {{if .Snap.Paused}}
+      <button class="btn go" data-on:click="@post('/api/bot/resume')">Resume</button>
       {{else}}
-      <button class="btn go" data-on:click="@post('/api/bot/begin')" {{if ne .Snap.Status "live"}}disabled{{end}}>Begin lesson</button>
       {{with .Snap.Turn}}<button class="btn" data-on:click="@post('/api/bot/skip')">{{if .Speaking}}End answer{{else}}Skip turn{{end}}</button>{{end}}
-      <button class="btn" data-on:click="@post('/api/bot/wrap')" {{if ne .Snap.Status "live"}}disabled{{end}}>Wrap up</button>
-      <button class="btn danger" data-on:click="@post('/api/bot/stop')">Stop</button>
+      <button class="btn" data-on:click="@post('/api/bot/pause')">Pause</button>
+      {{end}}
+      <button class="btn" data-on:click="@post('/api/bot/wrap')">Wrap up</button>
+      <button class="btn danger" data-on:click="@post('/api/bot/end')">End lesson</button>
+      {{else if .Snap.Wrapping}}
+      <button class="btn danger" data-on:click="@post('/api/bot/end')">End now</button>
+      {{else}}
+      <button class="btn go" data-on:click="@post('/api/bot/begin')" {{if or (ne .Snap.Status "live") (eq .Playing 0)}}disabled{{end}}>Begin lesson</button>
+      <button class="btn ghost" data-on:click="@post('/api/bot/stop')">Leave call</button>
       {{end}}
     </div>
     {{end}}
   </header>
 
   {{if .Snap.Error}}<div class="alert">{{.Snap.Error}}</div>{{end}}
+  {{if and .Viewer.Admin (ne .Snap.Status "offline")}}<span class="meter" title="This lesson · since the bot joined"><b>{{usd .Snap.LessonUSD}}</b>{{usd .Snap.BotUSD}}</span>{{end}}
 
   <div class="stage">
   <div class="table" style="--n: {{len .Snap.Participants}}">
@@ -51,10 +61,12 @@
       <span class="bars"><i></i><i></i><i></i><i></i></span>
     </div>
     {{range $i, $p := .Snap.Participants}}{{with $p}}
-    <div class="seat c{{mod $i 6}} {{if .HasTurn}}turn{{else if .OnDeck}}ondeck{{else if $.Snap.Turn}}waiting{{end}}" style="--i: {{$i}}">
+    {{$mine := and (not $.Viewer.Admin) (eq .Profile $.MeID) (ne .Profile 0)}}
+    <div class="seat c{{mod $i 6}} {{if .Out}}out{{else if .HasTurn}}turn{{else if .OnDeck}}ondeck{{else if $.Snap.Turn}}waiting{{end}} {{if or $.Viewer.Admin $mine}}tap{{end}}" style="--i: {{$i}}"
+      {{if or $.Viewer.Admin $mine}}role="button" tabindex="0" data-class:menu="$seat == '{{.UserID}}'" data-on:click="$seat = $seat == '{{.UserID}}' ? '' : '{{.UserID}}'" data-on:click__outside="$seat == '{{.UserID}}' && ($seat = '')"{{end}}>
       <span class="seat-pic">
         <img class="avatar {{if .Speaking}}speaking{{end}}" src="{{.Avatar}}" alt="">
-        {{if .HasTurn}}<span class="sticker">ばん</span>{{else if .OnDeck}}<span class="sticker next">つぎ</span>{{end}}
+        {{if .Out}}<span class="sticker rest">やすみ</span>{{else if .HasTurn}}<span class="sticker">ばん</span>{{else if .OnDeck}}<span class="sticker next">つぎ</span>{{end}}
       </span>
       <span class="seat-read">{{.Reading}}</span>
       <span class="seat-name">{{.Name}}</span>
@@ -62,6 +74,13 @@
         {{if .Level}}<span class="chip">{{.Level}}</span>{{else}}<span class="chip muted">?</span>{{end}}
         {{if and (not $.Viewer.Admin) (eq .Profile $.MeID)}}<span class="you">you</span>{{end}}
       </span>
+      {{if or $.Viewer.Admin $mine}}
+      <div class="seat-menu" data-show="$seat == '{{.UserID}}'" style="display: none">
+        {{if and $.Viewer.Admin .HasTurn}}<button class="btn sm" data-on:click__stop="$seat = ''; @post('/api/bot/skip')">Skip turn</button>
+        {{else if and $.Viewer.Admin (not .Out) $.Snap.Lesson (not $.Snap.Paused)}}<button class="btn sm go" data-on:click__stop="$seat = ''; @post('/api/seat/{{.UserID}}/give')">Give turn</button>{{end}}
+        <button class="btn sm {{if not .Out}}danger{{end}}" data-on:click__stop="$seat = ''; @post('/api/seat/{{.UserID}}/out')">{{if .Out}}Join lesson{{else}}Sit out{{end}}</button>
+      </div>
+      {{end}}
     </div>
     {{end}}{{else}}
     <div class="table-empty">Nobody's here yet</div>
@@ -87,7 +106,7 @@
       {{with $.Latest}}
       <p class="subtitle {{if eq .Who "Sensei"}}tutor{{end}}"><b>{{.Who}}</b>{{.Text}}</p>
       {{else}}
-      <p class="subtitle quiet">{{if eq $.Snap.Status "live"}}Waiting for Sensei{{else if eq $.Snap.Status "connecting"}}Connecting…{{else}}Sensei is asleep{{end}}</p>
+      <p class="subtitle quiet">{{if $.Snap.Paused}}Break time{{else if and (eq $.Snap.Status "live") (not $.Snap.Lesson)}}{{$.Playing}} playing{{else if eq $.Snap.Status "live"}}Waiting for Sensei{{else if eq $.Snap.Status "connecting"}}Connecting…{{else}}Sensei is asleep{{end}}</p>
       {{end}}
     {{end}}
   </div>

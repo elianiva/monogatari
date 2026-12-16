@@ -19,7 +19,7 @@ const DefaultFishVoice = "5161d41404314212af1254556477c17d"
 // audio starts in about 0.4 s.
 type fishVoice struct {
 	key, voice string
-	model      string // s3-pro-free ($0 under fair use) or s3-pro
+	model      string // s3-pro, or s3-pro-free ($0 under fair use)
 }
 
 // stream speaks text and calls play with each piece of 24 kHz 16-bit mono PCM.
