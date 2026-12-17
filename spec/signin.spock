@@ -1,0 +1,78 @@
+// The sign-in limit in internal/web/auth.go: five failed sign-ins from one
+// address in 10 minutes block it. Requests run concurrently, one goroutine
+// each. The old code checked the count (blocked) and recorded a failure
+// (failed) under two separate locks, with the password compare between
+// them. FIXED reserves a slot under one lock before the compare and gives
+// it back when the sign-in succeeds.
+
+const MAX: Nat;
+const FIXED: Bool;
+
+type R;
+
+type Pc =
+    | Idle
+    | Passed
+    | Done
+
+struct State {
+    pc: Map<R, Pc>,
+    fails: Nat,
+    guesses: Nat,
+}
+
+impl State {
+    action init() -> State {
+        State { pc: {r -> Idle for r: R}, fails: 0, guesses: 0 }
+    }
+
+    // blocked(ip), or in the fix, the reservation.
+    action check(self, r: R) -> State {
+        require self.pc[r] == Idle && self.fails < MAX;
+        let f = if FIXED { self.fails + 1 } else { self.fails };
+        Self {
+            ..self,
+            pc: self.pc.update(r, Passed),
+            fails: f,
+        }
+    }
+
+    // The password compare, which fails: every request is a wrong guess.
+    action wrong(self, r: R) -> State {
+        require self.pc[r] == Passed;
+        let f = if FIXED { self.fails } else { self.fails + 1 };
+        Self {
+            ..self,
+            pc: self.pc.update(r, Done),
+            fails: f,
+            guesses: self.guesses + 1,
+        }
+    }
+
+    action next(self) -> State {
+        any r: R { self.check(r), self.wrong(r) }
+    }
+
+    // README: "Five failed sign-ins from one address in 10 minutes block that
+    // address." So at most five wrong passwords are tried in the window.
+    fn limit_holds(self) -> Bool {
+        self.guesses <= MAX
+    }
+}
+
+model fixed {
+    type R = {r1, r2, r3, r4};
+    const MAX = 2;
+    const FIXED = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::limit_holds];
+    symmetry = [R];
+    deadlock = false;
+}
+
+model old_race {
+    ..fixed;
+    const FIXED = false;
+    expect = invariant(State::limit_holds);
+}

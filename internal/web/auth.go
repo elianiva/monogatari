@@ -83,29 +83,46 @@ const (
 	failWindow = 10 * time.Minute
 )
 
-// blocked reports whether an address failed to sign in too often lately.
-func (s *Server) blocked(ip string) bool {
+// attempt takes one of an address's sign-in tries, and reports false when it
+// has none left. The try counts as a failure until release gives it back, so
+// concurrent wrong guesses cannot all pass the check before one is counted.
+func (s *Server) attempt(ip string) bool {
 	s.failMu.Lock()
 	defer s.failMu.Unlock()
 	cut := time.Now().Add(-failWindow)
 	s.fails[ip] = slices.DeleteFunc(s.fails[ip], func(t time.Time) bool { return t.Before(cut) })
-	return len(s.fails[ip]) >= maxFails
+	if len(s.fails[ip]) >= maxFails {
+		return false
+	}
+	s.fails[ip] = append(s.fails[ip], time.Now())
+	return true
 }
 
-func (s *Server) failed(ip string) {
+// release gives back a try that was not a wrong password.
+func (s *Server) release(ip string) {
 	s.failMu.Lock()
 	defer s.failMu.Unlock()
-	s.fails[ip] = append(s.fails[ip], time.Now())
+	if n := len(s.fails[ip]); n > 1 {
+		s.fails[ip] = s.fails[ip][:n-1]
+	} else {
+		delete(s.fails, ip)
+	}
 }
 
-// clientIP prefers the first X-Forwarded-For entry, which the portal proxy sets.
+// clientIP is the address of the connection. When that is a proxy on this
+// machine or a private network, it is the last X-Forwarded-For entry: the
+// proxy appends the address it saw, and the client can forge the entries
+// before it.
 func clientIP(r *http.Request) string {
-	if f := r.Header.Get("X-Forwarded-For"); f != "" {
-		return strings.TrimSpace(strings.Split(f, ",")[0])
-	}
 	h, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		h = r.RemoteAddr
+	}
+	if ip := net.ParseIP(h); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+		if f := r.Header.Get("X-Forwarded-For"); f != "" {
+			parts := strings.Split(f, ",")
+			return strings.TrimSpace(parts[len(parts)-1])
+		}
 	}
 	return h
 }
@@ -165,13 +182,19 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		_ = datastar.NewSSE(w, r).PatchElements(`<p id="login-error" class="form-error">` + template.HTMLEscapeString(msg) + `</p>`)
 	}
 	ip := clientIP(r)
-	if s.blocked(ip) {
+	if !s.attempt(ip) {
 		fail("Too many wrong tries. Try again in a few minutes.")
 		return
 	}
+	wrong := false
+	defer func() {
+		if !wrong {
+			s.release(ip)
+		}
+	}()
 	if in.Mode == "admin" {
 		if subtle.ConstantTimeCompare([]byte(in.Password), []byte(s.password)) != 1 {
-			s.failed(ip)
+			wrong = true
 			fail("Wrong password.")
 			return
 		}
@@ -183,7 +206,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.passphrase != "" && subtle.ConstantTimeCompare([]byte(in.Pass), []byte(s.passphrase)) != 1 {
-			s.failed(ip)
+			wrong = true
 			fail("Wrong passphrase.")
 			return
 		}

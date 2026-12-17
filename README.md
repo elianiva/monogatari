@@ -187,6 +187,7 @@ The tests cover the game's turn flow, auto-play and scoring, ready votes, host p
 
 - Run one instance and keep the process running. Restarting it drops the bot from the call and ends any story game.
 - Behind a reverse proxy, turn off response buffering for `/sse/` and `/story/stream`.
+- Run the proxy on the same machine or a private network. The sign-in limit trusts `X-Forwarded-For` only from such a proxy, and reads its last entry. A proxy on another public address makes everyone share one address for the limit.
 - Serve over HTTPS if the app is public.
 
 ## Known limits
