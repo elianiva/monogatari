@@ -165,3 +165,17 @@ func (r *Room) pointTab(p *Player) string {
 	}
 	return "N5"
 }
+
+// readChecks are the lobby's reading check choices: the setting and its label.
+var readChecks = [][2]string{{"off", "No reading check"}, {"before", "Read, then quiz"}, {"after", "Quiz, then read"}}
+
+// pronCls colours a reading score: green when clear, yellow with small slips, red otherwise.
+func pronCls(score int) string {
+	switch {
+	case score >= 85:
+		return "good"
+	case score >= 60:
+		return "ok"
+	}
+	return "bad"
+}

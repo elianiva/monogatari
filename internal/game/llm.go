@@ -42,6 +42,8 @@ type Config struct {
 	Reasoning     string // OpenRouter and SubQ: reasoning effort; empty or "off" omits it
 	Judge         bool   // review each line with a second call
 
+	HearKey func() string // the Gemini key for the pronunciation judge, read on each use; nil turns the judge off
+
 	GrammarCacheDir string // where grammar exercises are cached; empty keeps them in memory
 	MaxGamesPerHour int    // 0 uses the default of 10
 }

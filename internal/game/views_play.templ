@@ -143,13 +143,8 @@ templ Panel(v V, mine bool) {
 		if mine {
 			<button class="btn green" disabled?={ len(r.Placed) != len(d.Chunks) } data-on:click="@post('/story/confirm')">Check</button>
 		}
-	} else if r.Step == "reading" {
-		if mine {
-			<div class="say">🎤 Read it aloud</div>
-			<button class="btn green" data-on:click="@post('/story/readdone')">Done</button>
-		} else {
-			<div class="say">{ "🎧 " + pl.Name + " is reading" }</div>
-		}
+	} else if r.reading() {
+		@ReadPanel(v, mine)
 	} else {
 		<h3 class="q">{ d.Quiz.Question }</h3>
 		<div class="opts">
@@ -285,5 +280,68 @@ templ GResultSheet(v V, mine bool) {
 				<button class={ "btn", templ.KV("green", good), templ.KV("red", !good) } data-on:click="@post('/story/next')">Continue</button>
 			}
 		</div>
+	</div>
+}
+
+// ReadPanel is the read-aloud step. With the reading check on, the player records the line in
+// the browser and sends it to the judge, and everyone sees the verdict.
+templ ReadPanel(v V, mine bool) {
+	{{ r := v.R }}
+	{{ pl := r.Players[r.Lines[r.Turn].Plan.Player] }}
+	if r.Step == "reading" && r.readCheck() == "off" {
+		if mine {
+			<div class="say">🎤 Read it aloud</div>
+			<button class="btn green" data-on:click="@post('/story/readdone')">Done</button>
+		} else {
+			<div class="say">{ "🎧 " + pl.Name + " is reading" }</div>
+		}
+	} else if r.Step == "reading" {
+		if mine {
+			<div class="recbox" id={ fmt.Sprintf("rec-%d", r.Turn) } data-init="$_rec=''">
+				<div class="say" data-show="$_rec===''">🎤 Read it aloud</div>
+				<div class="say rec-on" style="display:none" data-show="$_rec==='on'">● Recording</div>
+				<button class="btn green" data-show="$_rec==='' || $_rec==='err'" data-on:click="$_rec='on'; window.mgRec.start().catch(() => { $_rec='err' })">Record</button>
+				<button class="btn red" style="display:none" data-show="$_rec==='on'" data-on:click="window.mgRec.stop(); $_rec='done'">Stop</button>
+				<button class="btn green" style="display:none" data-show="$_rec==='done'" data-on:click="$_rec='send'; window.mgRec.send().catch(() => { $_rec='err' })">Submit</button>
+				<button class="btn ghost" style="display:none" data-show="$_rec==='done'" data-on:click="$_rec='on'; window.mgRec.start().catch(() => { $_rec='err' })">Record again</button>
+				<p class="muted center" style="display:none" data-show="$_rec==='send'">Sending<span class="dots"></span></p>
+				<p class="err center" role="alert" style="display:none" data-show="$_rec==='err'">Could not record or send. Check the microphone and try again.</p>
+				<button class="link" data-on:click="window.mgRec.stop(); @post('/story/readdone')">Skip the reading check</button>
+			</div>
+		} else {
+			<div class="say">{ "🎧 " + pl.Name + " is reading" }</div>
+		}
+	} else if r.Step == "hearing" {
+		<p class="muted center">Checking the reading<span class="dots"></span></p>
+		if mine {
+			<button class="link" data-on:click="@post('/story/readdone')">Skip the reading check</button>
+		}
+	} else {
+		if r.Pron != nil {
+			@PronCard(r.Pron)
+		}
+		if mine {
+			<button class="btn green" data-on:click="@post('/story/readdone')">Continue</button>
+		}
+	}
+}
+
+templ PronCard(p *Pron) {
+	<div class="pron">
+		<div class="pron-head">
+			if p.Checked {
+				<span class={ "pron-score", pronCls(p.Score) }>{ strconv.Itoa(p.Score) }</span>
+			}
+			<p>{ p.Summary }</p>
+		</div>
+		if p.Heard != "" {
+			<p class="pron-heard"><span class="muted">Heard</span> <span lang="ja">{ p.Heard }</span></p>
+		}
+		for _, t := range p.Tips {
+			<div class="tip">
+				<b lang="ja">{ t.Part }</b>
+				<span>{ t.Note }</span>
+			</div>
+		}
 	</div>
 }

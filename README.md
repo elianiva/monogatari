@@ -39,6 +39,8 @@ Offline mock story, solo game, on a phone-sized screen. These screenshots predat
 5. **Turns.** Strict rotation. Order the word blocks, check, read the sentence aloud, and answer a quiz. Wrong answers and wrong orders can be retried or shown, never punished.
 6. **Wrap-up.** Full story, stars, missed lines, and every player's word list.
 
+The host can turn on a **reading check** in a story lobby, before or after the quiz. On their turn the player records the sentence in the browser and submits it. Gemini 4 Hydrogen, the model the hybrid Sensei hears students with, listens to the clip and returns a score out of 100, what it heard in kana, and up to three tips in plain English, and everyone in the game sees the result. It uses the Gemini key from Settings. A player without a microphone can skip the check.
+
 The host can switch the lobby to **Grammar**, pick one point from the N5 to N1 lists, and play JLPT-style blanks and sentence starts instead of a story. Alone in the lobby, **Play solo** gives a short narrated text at your level, played sentence by sentence with the same turn.
 
 The **☰** button in the game opens its menu: how to play, show or hide furigana, leave, and play again. Leaving during a game keeps your seat: your lines are played for you and you keep watching. The host, the first connected player and shown with a crown, can end a running game for everyone, skip a turn, or remove someone in the lobby. The admin can play too, as "Admin".

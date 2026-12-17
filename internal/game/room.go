@@ -52,10 +52,11 @@ type Room struct {
 	cancelGen context.CancelFunc
 	starts    []time.Time
 
-	Solo     bool
-	Mode     string   // story or grammar
-	Point    *Grammar // the grammar point of a grammar game, chosen by the host in the lobby
-	MaxGames int
+	Solo      bool
+	Mode      string   // story or grammar
+	ReadCheck string   // off, before, after: when a story turn's player reads their line to the pronunciation judge
+	Point     *Grammar // the grammar point of a grammar game, chosen by the host in the lobby
+	MaxGames  int
 
 	Phase   string // lobby, generating, briefing, playing, finished
 	Err     string
@@ -72,7 +73,10 @@ type Room struct {
 	Log     []TurnLog
 	Text    string   // grammar mode: the player's typed answer
 	Verdict *Verdict // grammar mode: the result of a typed answer
+	Pron    *Pron    // story mode: the judge's verdict on the reading aloud
 	Reports map[string]bool
+
+	hear func(ctx context.Context, d *LineData, level, pos string, wav []byte) *Pron
 
 	logMu sync.Mutex
 	Logs  []string
@@ -84,7 +88,7 @@ type Room struct {
 // New returns the story room, in the lobby. The game has one room per process.
 func New(c Config) *Room {
 	r := &Room{
-		Phase: "lobby", Pick: -1, MaxGames: 10, Mode: "story", Reports: map[string]bool{},
+		Phase: "lobby", Pick: -1, MaxGames: 10, Mode: "story", ReadCheck: "off", Reports: map[string]bool{},
 		subs: map[chan struct{}]struct{}{}, streams: map[string]int{}, prefs: map[string]int{},
 		joinErr: map[string]string{}, hideFuri: map[string]bool{},
 	}
@@ -92,7 +96,16 @@ func New(c Config) *Room {
 		r.MaxGames = c.MaxGamesPerHour
 	}
 	r.w = newWriter(c, r.logf)
+	r.hear = (&hearer{key: c.HearKey, logf: r.logf}).judge
 	return r
+}
+
+// readCheck is the room's reading check. Grammar games have no reading, so it is off for them.
+func (r *Room) readCheck() string {
+	if r.Mode != "story" {
+		return "off"
+	}
+	return r.ReadCheck
 }
 
 // Writer names the story writer's provider and models, for the startup log.
@@ -291,6 +304,19 @@ func (r *Room) SetMode(token, mode string) {
 		return
 	}
 	r.Mode = mode
+	r.clearReady()
+	r.notify()
+}
+
+// SetReadCheck lets the host choose whether players read their line to the pronunciation
+// judge, and whether they do it before or after the quiz.
+func (r *Room) SetReadCheck(token, mode string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Phase != "lobby" || !r.isHost(token) || !slices.Contains([]string{"off", "before", "after"}, mode) || r.ReadCheck == mode {
+		return
+	}
+	r.ReadCheck = mode
 	r.clearReady()
 	r.notify()
 }
@@ -585,7 +611,7 @@ func (r *Room) enterTurn(i int) {
 	}
 	r.Turn, r.Step = i, "scene"
 	r.Shuf, r.Placed, r.Wrong, r.Pick, r.Auto = nil, nil, nil, -1, false
-	r.Text, r.Verdict = "", nil
+	r.Text, r.Verdict, r.Pron = "", nil, nil
 	if ex := r.Lines[i].Ex; ex != nil && r.Lines[i].Status == "ready" {
 		r.Step = map[string]string{"choice": "quiz", "write": "write"}[ex.Kind]
 	}
@@ -624,6 +650,12 @@ func (r *Room) scheduleAuto(d time.Duration) {
 
 // autoFill plays the turn with the right answers. The turn is logged as auto and earns no star.
 func (r *Room) autoFill(turn int) {
+	// The quiz is already answered: only the reading is left, so the turn just ends.
+	if r.readCheck() == "after" && r.reading() {
+		r.enterTurn(turn + 1)
+		r.notify()
+		return
+	}
 	if ex := r.Lines[turn].Ex; ex != nil {
 		r.Auto, r.Step, r.Text = true, "result", ""
 		if ex.Kind == "choice" {
@@ -791,6 +823,9 @@ func (r *Room) Confirm(token string) {
 		}
 		if acceptedOrder(l, r.Placed) {
 			r.Step, r.Wrong = "reading", nil
+			if r.readCheck() == "after" {
+				r.Step = "quiz"
+			}
 			return
 		}
 		best, bestMiss := l.AcceptedOrders[0], 1<<30
@@ -814,8 +849,54 @@ func (r *Room) Confirm(token string) {
 	})
 }
 
+// reading reports whether the turn is in one of the read-aloud steps.
+func (r *Room) reading() bool {
+	return r.Step == "reading" || r.Step == "hearing" || r.Step == "heard"
+}
+
+// ReadDone ends the reading, with or without a verdict: on to the quiz, or to the next turn
+// when the reading comes after the quiz.
 func (r *Room) ReadDone(token string) {
-	r.act(token, "reading", func(*LineData) { r.Step = "quiz" })
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p := r.active(); p == nil || p.Token != token || !r.reading() {
+		return
+	}
+	if r.readCheck() == "after" {
+		r.enterTurn(r.Turn + 1)
+	} else {
+		r.Step = "quiz"
+	}
+	r.notify()
+}
+
+// SubmitReading takes the active player's reading aloud as a WAV file and has a model judge
+// their pronunciation. Everyone sees the verdict.
+func (r *Room) SubmitReading(token string, wav []byte) {
+	if len(wav) <= 44 || string(wav[:4]) != "RIFF" {
+		return
+	}
+	r.act(token, "reading", func(l *LineData) {
+		if r.readCheck() == "off" {
+			return
+		}
+		r.Step, r.Pron = "hearing", nil
+		turn, gen := r.Turn, r.genID
+		p := r.Players[r.Lines[turn].Plan.Player]
+		level, pos := p.Level, p.Pos
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			defer cancel()
+			v := r.hear(ctx, l, level, pos, wav)
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if gen != r.genID || r.Turn != turn || r.Step != "hearing" {
+				return
+			}
+			r.Pron, r.Step = v, "heard"
+			r.notify()
+		}()
+	})
 }
 
 func (r *Room) Answer(token string, o int) {
@@ -838,7 +919,13 @@ func (r *Room) Answer(token string, o int) {
 }
 
 func (r *Room) Next(token string) {
-	r.act(token, "result", func(*LineData) { r.enterTurn(r.Turn + 1) })
+	r.act(token, "result", func(*LineData) {
+		if r.readCheck() == "after" {
+			r.Step = "reading"
+			return
+		}
+		r.enterTurn(r.Turn + 1)
+	})
 }
 
 // Reset starts a new lobby after a finished game. Anyone can do it, including people who left.
@@ -895,7 +982,11 @@ func (r *Room) linesReady() int {
 }
 
 func (r *Room) progressPct() int {
-	frac := map[string]int{"scene": 0, "reorder": 20, "reading": 55, "quiz": 70, "write": 30, "judging": 70, "result": 95}[r.Step]
+	steps := map[string]int{"scene": 0, "reorder": 20, "reading": 55, "hearing": 60, "heard": 65, "quiz": 70, "write": 30, "judging": 70, "result": 95}
+	if r.readCheck() == "after" {
+		steps = map[string]int{"scene": 0, "reorder": 20, "quiz": 40, "result": 55, "reading": 70, "hearing": 80, "heard": 90}
+	}
+	frac := steps[r.Step]
 	return (r.Turn*100 + frac) / len(r.Lines)
 }
 

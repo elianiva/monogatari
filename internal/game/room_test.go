@@ -1,6 +1,7 @@
 package game
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -316,5 +317,81 @@ func TestJoinJa(t *testing.T) {
 		if got := joinJa(in); got != want {
 			t.Errorf("joinJa(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// readTurn plays turn 0 up to the reading step with the order right.
+func readTurn(t *testing.T, r *Room, tok string) {
+	t.Helper()
+	r.Begin(tok)
+	for c := range r.Lines[0].Data.Chunks {
+		r.Place(tok, c)
+	}
+	r.Confirm(tok)
+}
+
+// waitStep waits for a step that a goroutine sets.
+func waitStep(t *testing.T, r *Room, step string) {
+	t.Helper()
+	for range 200 {
+		r.mu.Lock()
+		s := r.Step
+		r.mu.Unlock()
+		if s == step {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("step never became %s", step)
+}
+
+func TestReadCheckBeforeQuiz(t *testing.T) {
+	r, toks := playingRoom(2)
+	r.ReadCheck = "before"
+	var heard []byte
+	var level string
+	r.hear = func(_ context.Context, _ *LineData, lv, _ string, wav []byte) *Pron {
+		heard, level = wav, lv
+		return &Pron{Score: 72, Summary: "Good", Checked: true}
+	}
+	readTurn(t, r, toks[0])
+	if r.Step != "reading" {
+		t.Fatalf("step %s, want reading", r.Step)
+	}
+	clip := append([]byte("RIFF"), make([]byte, 100)...)
+	r.SubmitReading(toks[0], []byte("not a wav file at all, but long enough to pass a size check"))
+	r.SubmitReading(toks[1], clip) // not the active player
+	if r.Step != "reading" {
+		t.Fatalf("a bad clip or another player moved the turn to %s", r.Step)
+	}
+	r.SubmitReading(toks[0], clip)
+	waitStep(t, r, "heard")
+	if string(heard) != string(clip) || level != "N5" || r.Pron.Score != 72 {
+		t.Fatalf("judge got %d bytes at %s, verdict %+v", len(heard), level, r.Pron)
+	}
+	r.ReadDone(toks[0])
+	if r.Step != "quiz" {
+		t.Fatalf("step %s after the verdict, want quiz", r.Step)
+	}
+}
+
+func TestReadCheckAfterQuiz(t *testing.T) {
+	r, toks := playingRoom(2)
+	r.ReadCheck = "after"
+	readTurn(t, r, toks[0])
+	if r.Step != "quiz" {
+		t.Fatalf("step %s after the order, want quiz", r.Step)
+	}
+	r.Answer(toks[0], r.Lines[0].Data.Quiz.Answer)
+	r.Next(toks[0])
+	if r.Step != "reading" || r.Turn != 0 {
+		t.Fatalf("turn %d step %s after the quiz, want the reading of turn 0", r.Turn, r.Step)
+	}
+	// The player drops out, so the other player is host and skips the reading:
+	// the turn ends without a second log entry.
+	delete(r.streams, toks[0])
+	r.Skip(toks[1])
+	if r.Turn != 1 || len(r.Log) != 1 || r.Log[0].Auto {
+		t.Fatalf("turn %d log %+v", r.Turn, r.Log)
 	}
 }

@@ -111,6 +111,13 @@ templ LobbyView(v V) {
 		} else {
 			@Slider(lvIndex(v.Me.Level, v.Me.Pos))
 		}
+		if v.isHost() && v.R.Mode == "story" {
+			<div class="chips">
+				for _, o := range readChecks {
+					<button class={ "chip", templ.KV("on", v.R.ReadCheck == o[0]) } data-on:click={ "@post('/story/readcheck?m=" + o[0] + "')" }>{ o[1] }</button>
+				}
+			</div>
+		}
 		if len(v.R.Players) == 1 && v.R.Mode == "story" {
 			if v.R.Solo {
 				<button class="btn ghost" aria-pressed="true" data-on:click="@post('/story/solo?on=0')">Solo: on</button>

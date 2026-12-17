@@ -58,6 +58,11 @@ func run() error {
 	if set, err := st.Settings(); err == nil {
 		storyCfg.UseGeminiKey(set.GeminiKey)
 	}
+	// The pronunciation judge hears readings with the Gemini key saved in Settings.
+	storyCfg.HearKey = func() string {
+		set, _ := st.Settings()
+		return set.GeminiKey
+	}
 	story := game.New(storyCfg)
 	slog.Info("story writer", "llm", story.Writer())
 

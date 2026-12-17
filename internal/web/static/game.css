@@ -272,3 +272,14 @@ ruby rt{font-size:.45em;letter-spacing:0}
 .kana{display:block;font-size:15px;font-weight:800;color:var(--pink);letter-spacing:.25em;margin-bottom:4px}
 h2 .kana{font-size:13px}
 }
+.recbox{display:flex;flex-direction:column;gap:12px}
+.say.rec-on{color:var(--red-d);background:var(--rose);border-color:var(--red);box-shadow:0 4px 0 var(--red)}
+.pron{display:flex;flex-direction:column;gap:10px;padding:14px;border:2px solid var(--swan);border-radius:16px;background:#fff;margin-bottom:12px;animation:mg-rise .35s both}
+.pron-head{display:flex;gap:12px;align-items:center;font-weight:700}
+.pron-score{flex:none;width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:900;color:#fff;animation:mg-pop .5s both}
+.pron-score.good{background:var(--green)}
+.pron-score.ok{background:var(--yellow-d)}
+.pron-score.bad{background:var(--red)}
+.pron-heard{font-size:17px}
+.tip{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:12px;background:var(--polar)}
+.tip b{font-size:17px}
