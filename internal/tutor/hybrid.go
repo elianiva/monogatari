@@ -46,6 +46,7 @@ type hybridSession struct {
 	fish    *fishVoice // speaks with Fish Audio instead of Gemini TTS when set
 	logger  *slog.Logger
 	onUsage func(model string, u *genai.UsageMetadata)
+	onStage func(stage string) // reports each change of stage
 	ctx     context.Context
 	cancel  context.CancelFunc
 	out     chan *genai.LiveServerMessage
@@ -64,15 +65,22 @@ type hybridSession struct {
 	callTimer   *time.Timer
 	replyID     int
 	replyStop   context.CancelFunc
-	audible     bool // the current reply has sent audio
+	audible     bool   // the current reply has sent audio
+	stage       string // StageThinking, StageVoice, or "" while Sensei is quiet or talking
 }
 
+// The stages of a hybrid reply before its first audio.
+const (
+	StageThinking = "thinking" // Hydrogen is hearing the answer and writing the reply
+	StageVoice    = "voice"    // the speech model is making the reply's audio
+)
+
 func newHybridSession(ctx context.Context, client *genai.Client, cfg *genai.GenerateContentConfig, speech *genai.SpeechConfig, fish *fishVoice,
-	logger *slog.Logger, onUsage func(string, *genai.UsageMetadata),
+	logger *slog.Logger, onUsage func(string, *genai.UsageMetadata), onStage func(string),
 ) *hybridSession {
 	ctx, cancel := context.WithCancel(ctx)
 	return &hybridSession{
-		client: client, cfg: cfg, speech: speech, fish: fish, logger: logger, onUsage: onUsage,
+		client: client, cfg: cfg, speech: speech, fish: fish, logger: logger, onUsage: onUsage, onStage: onStage,
 		ctx: ctx, cancel: cancel, out: make(chan *genai.LiveServerMessage, 256), fakeIDs: map[string]bool{}, textIDs: map[string]bool{},
 	}
 }
@@ -88,7 +96,17 @@ func (h *hybridSession) Receive() (*genai.LiveServerMessage, error) {
 
 func (h *hybridSession) Close() error {
 	h.cancel()
+	h.mu.Lock()
+	h.setStageLocked("")
+	h.mu.Unlock()
 	return nil
+}
+
+func (h *hybridSession) setStageLocked(stage string) {
+	if stage != h.stage {
+		h.stage = stage
+		h.onStage(stage)
+	}
 }
 
 func (h *hybridSession) emit(m *genai.LiveServerMessage) {
@@ -248,6 +266,7 @@ func (h *hybridSession) interruptLocked() {
 	h.replyStop()
 	h.replyStop, h.audible = nil, false
 	h.replyID++
+	h.setStageLocked("")
 	go h.emit(&genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{Interrupted: true}})
 }
 
@@ -260,6 +279,7 @@ func (h *hybridSession) replyLocked() {
 	h.replyID++
 	ctx, stop := context.WithCancel(h.ctx)
 	h.replyStop = stop
+	h.setStageLocked(StageThinking)
 	contents := append([]*genai.Content(nil), h.history...)
 	sent := map[*genai.Part]bool{}
 	for _, c := range contents {
@@ -341,6 +361,9 @@ func (h *hybridSession) reply(ctx context.Context, id int, contents []*genai.Con
 		emitted = append(emitted, &cc)
 	}
 	h.calls = emitted
+	if speech != "" {
+		h.setStageLocked(StageVoice)
+	}
 	h.mu.Unlock()
 	h.logger.Info("hybrid reply", "think_ms", time.Since(start).Milliseconds(), "heard", heard, "calls", len(calls), "control", controlSummary(control))
 
@@ -412,6 +435,9 @@ func (h *hybridSession) speakOnce(ctx context.Context, id int, text string, star
 			*first = false
 			h.mu.Lock()
 			h.audible = id == h.replyID
+			if h.audible {
+				h.setStageLocked("")
+			}
 			h.mu.Unlock()
 			h.logger.Info("hybrid first audio", "after_ms", time.Since(start).Milliseconds())
 		}
@@ -466,6 +492,7 @@ func (h *hybridSession) finish(id int) {
 		return
 	}
 	h.replyStop, h.audible = nil, false
+	h.setStageLocked("")
 	h.mu.Unlock()
 	h.emit(&genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{TurnComplete: true}})
 }

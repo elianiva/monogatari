@@ -220,6 +220,9 @@ func (e *Engine) geminiLoop(ctx context.Context, s store.Settings) {
 			e.mu.Unlock()
 			sess = newHybridSession(ctx, client, e.hybridConfig(s), e.speechConfig(s), fish, e.logger, func(m string, u *genai.UsageMetadata) {
 				e.logUsage(&used, m, u)
+			}, func(stage string) {
+				e.stage.Store(stage)
+				e.Notify()
 			})
 		} else {
 			e.logger.Info("connecting to Gemini", "model", model, "api", "v1beta", "resume", handle != "")

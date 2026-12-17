@@ -11,6 +11,7 @@ import (
 	"monogatari/internal/store"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/disgoorg/disgo"
@@ -99,6 +100,7 @@ type Snapshot struct {
 	Channel       string
 	Topic         string
 	TutorSpeaking bool
+	Thinking      string // the hybrid reply's stage before Sensei speaks: StageThinking, StageVoice, or ""
 	Participants  []Participant
 	Turn          *Turn
 	Transcript    []Line
@@ -199,6 +201,10 @@ type Engine struct {
 
 	sendMu  sync.Mutex
 	session liveSession
+
+	// stage is the hybrid reply's stage before it is heard (a string). The
+	// session sets it while holding its own lock, so it does not use mu.
+	stage atomic.Value
 }
 
 // New returns a stopped engine. level sets the log level; slog.LevelDebug adds

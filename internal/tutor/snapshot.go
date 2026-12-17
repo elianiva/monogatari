@@ -84,6 +84,7 @@ func (e *Engine) Snapshot() Snapshot {
 	if e.player != nil {
 		snap.TutorSpeaking = e.player.Busy()
 	}
+	snap.Thinking, _ = e.stage.Load().(string)
 	if e.turn != nil {
 		t := e.turn.Turn
 		snap.Turn = &t

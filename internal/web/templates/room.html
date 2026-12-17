@@ -18,6 +18,7 @@
 {{define "room-live"}}{{template "room-body" .}}{{template "chat-lines" .}}{{end}}
 
 {{define "room-body"}}
+{{$thinking := ""}}{{if eq .Snap.Thinking "thinking"}}{{$thinking = "Sensei is thinking…"}}{{else if eq .Snap.Thinking "voice"}}{{$thinking = "Sensei is about to speak…"}}{{end}}
 {{$state := "offline"}}{{if eq .Snap.Status "live"}}{{$state = "idle"}}{{end}}{{if .Snap.Turn}}{{$state = "turn"}}{{end}}{{if .MyTurn}}{{$state = "mine"}}{{end}}
 <div id="room-body" class="scene scene-{{$state}}">
   <header class="scene-head">
@@ -56,7 +57,7 @@
   <div class="table" style="--n: {{len .Snap.Participants}}">
     <div class="table-top"></div>
     {{if .Snap.Turn}}<div class="beam" style="--i: {{.TurnIndex}}"></div>{{end}}
-    <div class="sun {{if .Snap.TutorSpeaking}}talking{{end}}">
+    <div class="sun {{if .Snap.TutorSpeaking}}talking{{else if $thinking}}thinking{{end}}">
       <span class="mark">先</span>
       <span class="bars"><i></i><i></i><i></i><i></i></span>
     </div>
@@ -93,7 +94,7 @@
       <div class="callout-turn">
         <div>
           <div class="callout-label">
-            {{if .Open}}{{if .Speaking}}Listening…{{else if $.MyTurn}}Speak now!{{else}}Answering{{end}}{{else}}Sensei is asking…{{end}}
+            {{if $thinking}}{{$thinking}}{{else if .Open}}{{if .Speaking}}Listening…{{else if $.MyTurn}}Speak now!{{else}}Answering{{end}}{{else}}Sensei is asking…{{end}}
           </div>
           <div class="callout-name">{{.Name}}<span>のばん</span></div>
         </div>
@@ -103,11 +104,13 @@
         {{end}}
       </div>
     {{else}}
-      {{with $.Latest}}
+      {{if $thinking}}
+      <p class="subtitle quiet">{{$thinking}}</p>
+      {{else}}{{with $.Latest}}
       <p class="subtitle {{if eq .Who "Sensei"}}tutor{{end}}"><b>{{.Who}}</b>{{.Text}}</p>
       {{else}}
       <p class="subtitle quiet">{{if $.Snap.Paused}}Break time{{else if and (eq $.Snap.Status "live") (not $.Snap.Lesson)}}{{$.Playing}} playing{{else if eq $.Snap.Status "live"}}Waiting for Sensei{{else if eq $.Snap.Status "connecting"}}Connecting…{{else}}Sensei is asleep{{end}}</p>
-      {{end}}
+      {{end}}{{end}}
     {{end}}
   </div>
 </div>

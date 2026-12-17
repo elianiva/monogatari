@@ -58,7 +58,7 @@ Choose the engine in Settings → Gemini → Engine. A change applies the next t
 | Moves the turn | `next_turn`, `give_turn`, and `set_topic` function calls | `NEXT:`, `GIVE:`, and `TOPIC:` lines at the end of the reply |
 | History | Audio, compressed when it grows | Text: each clip is replaced by what Hydrogen heard |
 
-The hybrid costs less, because old audio is not billed again on every turn. A 12-minute lesson with one student costs about $0.15 for Hydrogen, plus about $0.06 for Fish S3 Pro speech. Gemini 4 bills the last 2,050 tokens of the previous request again on every call, so the cost depends mostly on the number of calls, not on the length of the lesson. The Room shows the admin a live cost meter for the lesson and for the bot session.
+The hybrid costs less, because old audio is not billed again on every turn. A 12-minute lesson with one student costs about $0.15 for Hydrogen, plus about $0.06 for Fish S3 Pro speech. Gemini 4 bills the last 2,050 tokens of the previous request again on every call, so the cost depends mostly on the number of calls, not on the length of the lesson. The Room shows the admin a live cost meter for the lesson and for the bot session. While Hydrogen writes a reply, the Room shows everyone "Sensei is thinking…", and while the speech model makes its audio, "Sensei is about to speak…".
 
 Fish Audio streams audio in about 0.4 s and has no daily request limit. Gemini Flash-Lite TTS needs about 2 s, and its limit can be as low as 10 requests a minute and 100 a day. If Fish fails before it sends any audio, Sensei speaks that reply with Gemini TTS.
 
