@@ -92,7 +92,7 @@ func readingLines(s string) []string {
 
 func widthStyle(pct int) templ.SafeCSS { return templ.SafeCSS(fmt.Sprintf("width:%d%%", pct)) }
 
-var confettiColors = []string{"#58cc02", "#1cb0f6", "#ffc800", "#ff4b4b", "#ce82ff", "#ff9600"}
+var confettiColors = []string{"#7fcf7a", "#3cc8e0", "#ffd23f", "#ff7eb6", "#a98bff", "#ff9f6b"}
 
 func confettiStyle(i int) templ.SafeCSS {
 	return templ.SafeCSS(fmt.Sprintf("left:%d%%;background:%s;animation-delay:%dms;animation-duration:%dms",

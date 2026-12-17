@@ -11,26 +11,7 @@ templ Badge(p *Player) {
 }
 
 templ Slider(cur int) {
-	<div class="slider">
-		<div class="lvl-label">{ lvLabel(cur) }</div>
-		<div class="lvl-groups">
-			for g, l := range levels {
-				<div class="lvl-group">
-					<div class="lvl-steps">
-						for k := 0; k < 3; k++ {
-							<button
-								class={ "step-b", templ.KV("on", g*3+k <= cur), templ.KV("cur", g*3+k == cur) }
-								aria-label={ positions[k] + " " + l }
-								aria-pressed={ strconv.FormatBool(g*3+k == cur) }
-								data-on:click={ fmt.Sprintf("@post('/story/level?lv=%d')", g*3+k) }
-							></button>
-						}
-					</div>
-					<span>{ l }</span>
-				</div>
-			}
-		</div>
-	</div>
+	<soda-level value={ strconv.Itoa(cur) } data-ignore-morph data-on:change="@post('/story/level?lv=' + evt.detail.index)"></soda-level>
 }
 
 templ Roster(v V, kick bool) {

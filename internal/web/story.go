@@ -6,12 +6,6 @@ import (
 	"net/http"
 )
 
-// levelGroups splits the 15 level steps into their five JLPT levels, for the level picker.
-func levelGroups() [][]string {
-	ls := game.Levels()
-	return [][]string{ls[0:3], ls[3:6], ls[6:9], ls[9:12], ls[12:15]}
-}
-
 // player tells the story game who is signed in. The admin plays as "Admin".
 func (s *Server) player(r *http.Request) (game.Who, bool) {
 	v, ok := s.viewer(r)

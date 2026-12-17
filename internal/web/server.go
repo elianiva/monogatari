@@ -49,9 +49,8 @@ func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword, pa
 	version := staticVersion()
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		// asset adds a content hash so browsers load new files after a deploy.
-		"asset":       func(name string) string { return "/static/" + name + "?v=" + version },
-		"initials":    initials,
-		"levelGroups": levelGroups,
+		"asset":    func(name string) string { return "/static/" + name + "?v=" + version },
+		"initials": initials,
 		"guide": func() (template.HTML, error) {
 			var b bytes.Buffer
 			err := game.Guide().Render(context.Background(), &b)
