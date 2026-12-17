@@ -128,7 +128,9 @@ func (r *rotation) swap(from, to snowflake.ID) {
 	if n := len(r.recent); n > 0 && r.recent[n-1] == from {
 		r.recent[n-1] = to
 	}
-	if r.called[from] && !r.called[to] {
+	if r.called[from] {
+		// from never spoke, so they keep their turn this round, even when
+		// to has already had theirs.
 		delete(r.called, from)
 		r.called[to] = true
 	}

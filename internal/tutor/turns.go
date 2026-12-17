@@ -109,11 +109,26 @@ func (e *Engine) checkStall(gen int) {
 // the question (it called the tools before saying anything useful).
 func (e *Engine) flushToolResponses() (speak bool) {
 	e.mu.Lock()
-	pend, said, names := e.pendingResp, e.replyText, e.askNames
+	pend, said, names, paused := e.pendingResp, e.replyText, e.askNames, e.paused
+	// The picked student lost the turn during the reply (Skip, sitting out,
+	// or Give turn), so Sensei must not be told to ask them.
+	lost := e.turn == nil || e.turn.Phase != "prompt"
 	e.pendingResp, e.replyText, e.askNames = nil, "", nil
 	e.respGen++
 	e.mu.Unlock()
 	if len(pend) == 0 {
+		return false
+	}
+	if paused {
+		// The lesson went on a break during the reply. The model still gets
+		// the results it waits for, but none of them may make Sensei speak.
+		for _, r := range pend {
+			r.Scheduling = genai.FunctionResponseSchedulingSilent
+			delete(r.Response, "say_now")
+		}
+		e.send(func(s liveSession) error {
+			return s.SendToolResponse(genai.LiveToolResponseInput{FunctionResponses: pend})
+		})
 		return false
 	}
 	kept := e.keepFloorAfterQuestion(said, names, pend)
@@ -133,7 +148,7 @@ func (e *Engine) flushToolResponses() (speak bool) {
 		if r.Scheduling != "" {
 			continue // refused: keeps its scheduling
 		}
-		if asked {
+		if asked || lost {
 			r.Scheduling = genai.FunctionResponseSchedulingSilent
 			continue
 		}
@@ -171,7 +186,7 @@ func (e *Engine) keepFloorAfterQuestion(said string, names []string, pend []*gen
 	}
 	e.mu.Lock()
 	t := e.turn
-	if t == nil || t.Phase != "prompt" {
+	if t == nil || t.Phase != "prompt" || e.sittingOut[u.prev.UserID] {
 		e.mu.Unlock()
 		return false
 	}
@@ -217,11 +232,14 @@ func (e *Engine) followAsked(said string, pend []*genai.FunctionResponse) string
 	}
 	from := t.Name
 	e.rot.swap(t.UserID, to.UserID)
-	delete(e.topicHeard, t.UserID)
+	if !t.topicSeen {
+		delete(e.topicHeard, t.UserID) // this turn was their only one on the topic
+	}
+	seen := e.topicHeard[to.UserID]
 	if e.topic != "" {
 		e.topicHeard[to.UserID] = true
 	}
-	t.UserID, t.Name, t.profile = to.UserID, to.Name, to.Profile
+	t.UserID, t.Name, t.profile, t.topicSeen = to.UserID, to.Name, to.Profile, seen
 	name := spoken(to.Name, to.Reading)
 	r.Response["student"] = name
 	r.Response["note"] = "You asked " + name + ", so the turn went to " + name + "."
@@ -375,7 +393,12 @@ func (e *Engine) assignTurn(args map[string]any) (res map[string]any, refused bo
 	}
 	e.undo = &turnUndo{rot: e.rot.clone(), topicHeard: maps.Clone(e.topicHeard), topicTurns: e.topicTurns, topic: e.topic, topicsUsed: slices.Clone(e.topicsUsed), tries: e.tries, prev: e.prev}
 	said, ok := args["result_said_it_correctly"].(bool)
-	if (!ok && e.tries > 0 || ok && !said) && e.prev != nil && e.inCallLocked(e.prev.UserID) {
+	// Sensei is only told to wait for the previous student when the floor
+	// goes back to them: they spoke, so their turn ended on silence or is
+	// still theirs. A student who passed or timed out is owed a later try.
+	p := e.prev
+	floorBack := p != nil && (e.lastFloor != nil && e.lastFloor.UserID == p.UserID || e.turn != nil && e.turn.UserID == p.UserID)
+	if (!ok && e.tries > 0 || ok && !said) && floorBack && e.inCallLocked(p.UserID) {
 		who := e.spoken(e.prev.Name)
 		if e.tries < maxTries {
 			if !ok {
@@ -426,12 +449,13 @@ func (e *Engine) assignTurn(args map[string]any) (res map[string]any, refused bo
 		newTopic = cmp.Or(e.planned, e.suggestTopicLocked())
 		e.switchTopicLocked(newTopic)
 	}
+	seen := e.topicHeard[pick.UserID]
 	if e.topic != "" {
 		e.topicHeard[pick.UserID] = true
 		e.topicTurns++
 	}
 	e.turnSeq++
-	e.turn = &turnState{Turn: Turn{ID: e.turnSeq, UserID: pick.UserID, Name: pick.Name, Phase: "prompt"}, profile: pick.Profile}
+	e.turn = &turnState{Turn: Turn{ID: e.turnSeq, UserID: pick.UserID, Name: pick.Name, Phase: "prompt"}, profile: pick.Profile, topicSeen: seen}
 	e.lessonWho[pick.UserID] = store.LessonStudent{Profile: pick.Profile, Name: pick.Name}
 	go e.Notify()
 	e.logger.Info("turn given", "student", pick.Name, "round", e.rot.round, "come_back", comeBack, "on_deck", nameOf(byID, e.rot.onDeck))

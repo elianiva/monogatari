@@ -1,6 +1,7 @@
 package tutor
 
 import (
+	"io"
 	"log/slog"
 	"math"
 	"monogatari/internal/store"
@@ -8,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/cache"
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/voice"
 	"github.com/disgoorg/snowflake/v2"
 	"google.golang.org/genai"
@@ -36,6 +40,7 @@ func newTurnRig(t *testing.T) *turnRig {
 	e.loudRun = map[snowflake.ID]int{}
 	e.rot = newRotation()
 	e.topicHeard = map[snowflake.ID]bool{}
+	e.lesson = true // turns exist only while a lesson runs
 	p, err := newPlayer()
 	if err != nil {
 		t.Fatal(err)
@@ -302,5 +307,157 @@ func TestCoachingTreatsRecapAsReview(t *testing.T) {
 	}
 	if c["adjust"] != "harder: two correct in a row, step up one level" {
 		t.Errorf("adjust = %v", c["adjust"])
+	}
+}
+
+// fakeSession records what the engine sends to the model.
+type fakeSession struct{ tools []genai.LiveToolResponseInput }
+
+func (f *fakeSession) SendRealtimeInput(genai.LiveRealtimeInput) error      { return nil }
+func (f *fakeSession) SendClientContent(genai.LiveClientContentInput) error { return nil }
+func (f *fakeSession) SendToolResponse(in genai.LiveToolResponseInput) error {
+	f.tools = append(f.tools, in)
+	return nil
+}
+func (f *fakeSession) SendContextUpdate(genai.LiveClientContextUpdate) error { return nil }
+func (f *fakeSession) Receive() (*genai.LiveServerMessage, error)            { return nil, io.EOF }
+func (f *fakeSession) Close() error                                          { return nil }
+
+// spec/lesson.spock found these two: Wrap up is on screen during a break,
+// and a reply can still be running when the admin presses Pause.
+
+func TestWrapUpDuringBreakIsHeard(t *testing.T) {
+	r := newTurnRig(t)
+	r.e.Pause()
+	r.e.WrapUp()
+	audio := &genai.Part{InlineData: &genai.Blob{MIMEType: "audio/pcm;rate=24000", Data: make([]byte, 960)}}
+	r.e.handleContent(&genai.LiveServerContent{ModelTurn: &genai.Content{Parts: []*genai.Part{audio}}})
+	if !r.e.player.Busy() {
+		t.Fatal("the recap after Wrap up during a break was not played")
+	}
+}
+
+func TestBreakSendsHeldTurnSilently(t *testing.T) {
+	r := newTurnRig(t)
+	f := &fakeSession{}
+	r.e.session = f
+	r.e.lesson = true
+	// Sensei called next_turn for Dicha in the reply that is still running,
+	// and has not said her name yet.
+	r.e.pendingResp = []*genai.FunctionResponse{{ID: "1", Name: "next_turn", Response: map[string]any{"student": "Dicha"}}}
+	r.e.askNames = []string{"Dicha"}
+	r.e.Pause()
+	r.e.handleContent(&genai.LiveServerContent{TurnComplete: true})
+	if len(f.tools) != 1 || len(f.tools[0].FunctionResponses) != 1 {
+		t.Fatalf("the held result must still be sent, got %+v", f.tools)
+	}
+	res := f.tools[0].FunctionResponses[0]
+	if res.Scheduling != genai.FunctionResponseSchedulingSilent || res.Response["say_now"] != nil {
+		t.Fatalf("during a break the held result asked Sensei to speak: scheduling %q, response %v", res.Scheduling, res.Response)
+	}
+}
+
+// spec/lesson.spock found these two: a turn could go back to a student who
+// sits out, and a student could take a turn back during the closing recap.
+
+func TestFollowUpDoesNotReturnFloorToStudentSittingOut(t *testing.T) {
+	r := newTurnRig(t)
+	r.e.mu.Lock()
+	r.e.undo = &turnUndo{rot: newRotation(), topicHeard: map[snowflake.ID]bool{}, prev: &floor{UserID: 1, Name: "Dicha"}}
+	r.e.turn = &turnState{Turn: Turn{ID: 2, UserID: 2, Name: "Alex", Phase: "prompt"}}
+	r.e.pendingResp = []*genai.FunctionResponse{{Name: "next_turn", Response: map[string]any{"student": "アレックス"}}}
+	r.e.askNames = []string{"Alex", "アレックス"}
+	r.e.mu.Unlock()
+	r.e.SetSittingOut(1, true) // the admin takes Dicha out while Sensei talks
+	r.e.handleContent(&genai.LiveServerContent{OutputTranscription: &genai.Transcription{Text: "そうですか。何か始めたいことはありますか?"}})
+	r.e.handleContent(&genai.LiveServerContent{TurnComplete: true})
+	if r.holder() == 1 {
+		t.Fatal("the floor went back to a student who is sitting out")
+	}
+}
+
+func TestNoTakeBackDuringRecap(t *testing.T) {
+	r := newTurnRig(t)
+	r.openTurn()
+	r.frames(1, 20)
+	r.pause() // the answer ends on silence and may be taken back
+	r.e.WrapUp()
+	r.frames(1, resumeFrames)
+	if r.holder() != 0 {
+		t.Fatal("a student took a turn back during the closing recap")
+	}
+}
+
+// inCall puts students in the voice channel of a cache-only Discord client,
+// so assignTurn and participants see them. names[i] belongs to user i+1.
+func (r *turnRig) inCall(names ...string) {
+	ch := snowflake.ID(100)
+	c := &bot.Client{Caches: cache.New(cache.WithCaches(cache.FlagVoiceStates))}
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	r.e.client, r.e.guildID, r.e.channelID = c, 1, ch
+	r.e.members = map[snowflake.ID]discord.Member{}
+	r.e.lessonWho = map[snowflake.ID]store.LessonStudent{}
+	for i, n := range names {
+		id := snowflake.ID(i + 1)
+		c.Caches.AddVoiceState(discord.VoiceState{GuildID: 1, ChannelID: &ch, UserID: id})
+		r.e.members[id] = discord.Member{User: discord.User{ID: id, Username: n}}
+	}
+}
+
+// spec/lesson.spock and spec/topic.spock found these three.
+
+func TestHeldTurnForStudentWhoLostItIsSilent(t *testing.T) {
+	r := newTurnRig(t)
+	f := &fakeSession{}
+	r.e.session = f
+	r.inCall("Dicha", "Alex")
+	r.e.handleToolCalls([]*genai.FunctionCall{{ID: "1", Name: "next_turn", Args: map[string]any{"name": "Dicha"}}})
+	if err := r.e.GiveTurn(2); err != nil { // the admin gives the floor to Alex mid-reply
+		t.Fatal(err)
+	}
+	r.e.handleContent(&genai.LiveServerContent{TurnComplete: true})
+	if len(f.tools) != 1 {
+		t.Fatalf("tool results sent: %+v", f.tools)
+	}
+	res := f.tools[0].FunctionResponses[0]
+	if res.Scheduling != genai.FunctionResponseSchedulingSilent || res.Response["say_now"] != nil {
+		t.Fatalf("Sensei was told to ask Dicha after the admin gave the turn to Alex: %q %v", res.Scheduling, res.Response)
+	}
+}
+
+func TestPassedStudentIsNotWaitedFor(t *testing.T) {
+	r := newTurnRig(t)
+	r.e.session = &fakeSession{}
+	r.inCall("Dicha", "Alex")
+	r.e.handleToolCalls([]*genai.FunctionCall{{ID: "1", Name: "next_turn", Args: map[string]any{"name": "Dicha"}}})
+	r.e.Skip() // Dicha passes without a word
+	res, refused := r.e.assignTurn(map[string]any{"result_said_it_correctly": false})
+	if refused {
+		t.Fatalf("Sensei was told to wait for Dicha, who passed and has no floor: %v", res)
+	}
+}
+
+func TestRedirectKeepsEarlierTopicCredit(t *testing.T) {
+	r := newTurnRig(t)
+	r.inCall("Dicha", "Alex", "Budi")
+	r.e.topic = "food"
+	for range 2 { // Dicha talks about food, then gets a second turn on it
+		if res, refused := r.e.assignTurn(map[string]any{"name": "Dicha", "result_said_it_correctly": true}); refused {
+			t.Fatal(res)
+		}
+		r.e.mu.Lock()
+		r.e.turn = nil
+		r.e.mu.Unlock()
+		res, _ := r.e.assignTurn(map[string]any{"name": "Dicha", "result_said_it_correctly": true})
+		pend := []*genai.FunctionResponse{{Name: "next_turn", Response: res}}
+		if r.e.followAsked("Alexさん、どうですか？", pend) != "" {
+			break // Sensei asked Alex instead
+		}
+	}
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	if !r.e.topicHeard[1] {
+		t.Fatal("Dicha spoke on the topic but lost the credit when Sensei asked Alex instead")
 	}
 }

@@ -46,7 +46,8 @@ func (e *Engine) ReceiveOpusFrame(userID snowflake.ID, packet *voice.Packet) err
 	}
 	t := e.turn
 	resumed := false
-	if t == nil && e.ended != nil && e.ended.UserID == userID && now.Sub(e.endedAt) < resumeWindow && e.loudRun[userID] >= resumeFrames {
+	// Only during a lesson: in the closing recap no turn opens again.
+	if t == nil && e.lesson && e.ended != nil && e.ended.UserID == userID && now.Sub(e.endedAt) < resumeWindow && e.loudRun[userID] >= resumeFrames {
 		// The answer was cut off by a thinking pause. Give the turn back; the
 		// new activityStart interrupts the reply Sensei had begun.
 		f := e.ended

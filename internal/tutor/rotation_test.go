@@ -1,6 +1,7 @@
 package tutor
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -117,5 +118,19 @@ func TestRotationRoundBoundary(t *testing.T) {
 		if order[3] != order[0] {
 			t.Fatalf("round 2 should open with %d, who waited longest: %v", order[0], order)
 		}
+	}
+}
+
+// spec/rotation.spock found this: when Sensei asks a student who already
+// spoke this round instead of the one it was given, the one passed over
+// must still get their turn in the round.
+func TestSwapToStudentWhoSpokeKeepsTurnForPassedOver(t *testing.T) {
+	r := newRotation()
+	p := []snowflake.ID{1, 2, 3}
+	first, _ := r.pick(p, 1)
+	second, _ := r.pick(p, 2)
+	r.swap(second, first) // Sensei asked first again, so second never spoke
+	if !slices.Contains(r.waiting(p), second) {
+		t.Fatalf("student %d was passed over but counts as called: waiting %v", second, r.waiting(p))
 	}
 }

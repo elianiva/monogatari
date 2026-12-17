@@ -107,6 +107,7 @@ type Snapshot struct {
 type turnState struct {
 	Turn
 	profile   int64
+	topicSeen bool // the student was heard on the topic before this turn
 	done      bool // the student ended it with the Done button
 	started   bool
 	startedAt time.Time

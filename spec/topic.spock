@@ -1,0 +1,95 @@
+// Sensei's topic rounds in internal/tutor/turns.go. Each turn given on the
+// topic marks its student as heard (e.topicHeard). When everyone in the
+// lesson has been heard and the topic had at least minTopicTurns turns, the
+// next turn starts a new topic. followAsked moves a turn to the student
+// Sensei actually asked. FIXED switches between followAsked before and
+// after the fix.
+
+const FIXED: Bool;
+
+type S;
+
+struct State {
+    heard: Set<S>,
+    turns: 0..=3,
+    floor: Option<S>,
+    // Ghosts: who actually held the floor on this topic, and whether the
+    // floor student had already been heard on it before this turn.
+    spoke: Set<S>,
+    seen_before: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State { heard: {}, turns: 0, floor: None, spoke: {}, seen_before: false }
+    }
+
+    // assignTurn: a new topic when the round is over, then mark the pick.
+    action give(self, x: S) -> State {
+        let over = self.turns >= 3
+        && all s: S {
+            s in self.heard
+        };
+        let s = if over {
+            State {
+                ..self,
+                heard: {},
+                turns: 0,
+                spoke: {},
+            }
+        } else {
+            self
+        };
+        State {
+            ..s,
+            seen_before: x in s.heard,
+            heard: s.heard | {x},
+            spoke: s.spoke | {x},
+            turns: if s.turns < 3 { s.turns + 1 } else { 3 },
+            floor: Some(x),
+        }
+    }
+
+    // followAsked. The old code always took the topic credit from the student
+    // passed over, even when they had spoken on the topic earlier.
+    action follow_asked(self, to: S) -> State {
+        require let Some(from) = self.floor;
+        require to != from;
+        let keep = FIXED && self.seen_before;
+        let heard = if keep { self.heard } else { self.heard - {from} };
+        let spoke = if self.seen_before { self.spoke } else { self.spoke - {from} };
+        State {
+            ..self,
+            heard: heard | {to},
+            spoke: spoke | {to},
+            seen_before: to in self.heard,
+            floor: Some(to),
+        }
+    }
+
+    action next(self) -> State {
+        any x: S { self.give(x), self.follow_asked(x) }
+    }
+
+    // README: "When everyone has had a turn on it, the app picks a new topic."
+    // Everyone who held the floor on the topic counts as heard.
+    fn speakers_heard(self) -> Bool {
+        self.spoke <= self.heard
+    }
+}
+
+model fixed {
+    type S = {a, b, c};
+    const FIXED = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::speakers_heard];
+    symmetry = [S];
+    deadlock = false;
+}
+
+model old_lost_credit {
+    ..fixed;
+    const FIXED = false;
+    expect = invariant(State::speakers_heard);
+}

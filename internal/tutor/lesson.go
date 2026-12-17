@@ -336,7 +336,8 @@ func (e *Engine) WrapUp() {
 		e.turn = nil
 	}
 	e.lastFloor = nil
-	e.lesson, e.wrapping = false, true
+	// The recap ends the break: a paused lesson drops Sensei's audio.
+	e.lesson, e.wrapping, e.paused = false, true, false
 	e.mu.Unlock()
 	e.Notify()
 	rule := "Do not call any tools."
