@@ -1,5 +1,11 @@
 package tutor
 
+import (
+	"fmt"
+	"monogatari/internal/store"
+	"strings"
+)
+
 // The system prompt is the admin's prompt, then the turn rules for the
 // engine in use, then the teaching rules both engines share.
 
@@ -90,3 +96,83 @@ One shared conversation:
 - Never answer for a student. If you receive a note that a student passed or ran out of time, encourage them briefly and move on.
 
 `
+
+func (e *Engine) instruction(s store.Settings) string {
+	e.mu.Lock()
+	hybrid := e.hybrid
+	e.mu.Unlock()
+	var b strings.Builder
+	b.WriteString(s.Prompt)
+	if hybrid {
+		b.WriteString(hybridRules)
+	} else {
+		b.WriteString(liveRules)
+	}
+	b.WriteString(teachingRules)
+	if s.Live.TurnEnd == "auto" && !hybrid {
+		b.WriteString("\nIn this call there are no [Name] labels: every voice you hear belongs to the student the last next_turn or give_turn returned. Answer as soon as they finish.\n")
+	}
+	if f := strings.TrimSpace(s.Focus); f != "" {
+		b.WriteString("\nToday's focus: " + f + "\n")
+	} else {
+		b.WriteString("\nToday's focus: none set. Pick useful everyday topics that fit each student's level.\n")
+	}
+	b.WriteString(`
+Students:`)
+	users, _ := e.store.Users()
+	for _, u := range users {
+		fmt.Fprintf(&b, "\n- %s", u.Spoken())
+		fmt.Fprintf(&b, ", level %s", u.Level)
+		if u.Goals != "" {
+			fmt.Fprintf(&b, ", goals: %s", u.Goals)
+		}
+	}
+	return b.String()
+}
+
+// coaching turns a student's recent notes (newest first) into hints for the tutor:
+// what they did lately, what to review, and whether to raise or lower difficulty.
+func coaching(notes []store.Note) map[string]any {
+	out := map[string]any{}
+	// Recap notes from earlier lessons are things to practise, not graded answers.
+	var graded []store.Note
+	var review []string
+	seen := map[string]bool{}
+	for _, n := range notes {
+		key := strings.ToLower(n.Target)
+		if n.Outcome != store.ReviewOutcome {
+			graded = append(graded, n)
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		// A target is due for review when its latest result was weak.
+		if (n.Outcome == "needed_help" || n.Outcome == "missed" || n.Outcome == store.ReviewOutcome) && len(review) < 3 {
+			review = append(review, n.Target)
+		}
+	}
+	if len(review) > 0 {
+		out["review"] = review
+	}
+	var recent []string
+	for _, n := range graded[:min(5, len(graded))] {
+		line := n.Target + ": " + n.Outcome
+		if n.Note != "" {
+			line += " (" + n.Note + ")"
+		}
+		recent = append(recent, line)
+	}
+	if len(recent) > 0 {
+		out["recent"] = recent
+	}
+	good := func(o string) bool { return o == "correct" || o == "self_corrected" }
+	switch {
+	case len(graded) == 0:
+	case !good(graded[0].Outcome):
+		out["adjust"] = "easier: last answer was weak, give a simpler question or a hint first"
+	case len(graded) >= 2 && graded[0].Outcome == "correct" && graded[1].Outcome == "correct":
+		out["adjust"] = "harder: two correct in a row, step up one level"
+	}
+	return out
+}

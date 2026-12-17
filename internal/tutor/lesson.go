@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"monogatari/internal/store"
+	"slices"
 	"strings"
 	"time"
 
@@ -190,4 +191,205 @@ func (e *Engine) makeRecap(l store.Lesson) ([]store.Recap, float64, error) {
 		}
 	}
 	return kept, usd, nil
+}
+
+// Begin starts a lesson with the students who are playing: a new rotation,
+// a new topic, and an empty transcript.
+func (e *Engine) Begin() error {
+	players := e.participants()
+	e.mu.Lock()
+	switch {
+	case e.status != Live:
+		e.mu.Unlock()
+		return errors.New("Sensei is not connected yet.")
+	case e.lesson || e.wrapping:
+		e.mu.Unlock()
+		return errors.New("A lesson is already running.")
+	case len(players) == 0:
+		e.mu.Unlock()
+		return errors.New("Nobody is playing. Add someone to the lesson first.")
+	}
+	e.resetLessonLocked()
+	e.transcript, e.lesson, e.paused = nil, true, false
+	e.lessonAt, e.lessonUSD = time.Now(), 0
+	e.lessonWho = map[snowflake.ID]store.LessonStudent{}
+	for _, p := range players {
+		e.lessonWho[p.UserID] = store.LessonStudent{Profile: p.Profile, Name: p.Name}
+	}
+	e.mu.Unlock()
+	e.logger.Info("lesson started", "students", len(players))
+	e.Notify()
+	if e.isHybrid() {
+		e.mu.Lock()
+		topic := e.suggestTopicLocked()
+		e.mu.Unlock()
+		first := ""
+		if next := e.preview(0); next != "" {
+			first = " Ask " + next + "."
+		}
+		e.sendText("(The lesson is starting. Greet everyone in one short sentence, say today's topic, \"" + topic + "\" (or a close variant that fits today's focus), and ask the first student one question about it by name." + first +
+			" End the reply with the line TOPIC: and the topic, then the line NEXT: {}.)")
+		return nil
+	}
+	first := ""
+	if next := e.upNext(0); next != "" {
+		first = " It goes to " + next + "; ask them the first question by name."
+	}
+	e.mu.Lock()
+	topic := e.suggestTopicLocked()
+	e.mu.Unlock()
+	e.sendText("(The lesson is starting. Call set_topic with \"" + topic + "\" (or a close variant that fits today's focus), greet everyone in one short sentence and say the topic, then call next_turn." + first + ")")
+	return nil
+}
+
+// EndLesson stops the lesson now and keeps the bot in the call. Sensei stops
+// talking, no mic opens, and the model session restarts without the
+// lesson's history, so the next lesson starts clean.
+func (e *Engine) EndLesson() { e.endLesson(true) }
+
+func (e *Engine) endLesson(cut bool) {
+	e.mu.Lock()
+	if !e.lesson && !e.wrapping {
+		e.mu.Unlock()
+		return
+	}
+	e.lesson, e.wrapping, e.fresh, e.paused = false, false, true, false
+	e.turn, e.lastFloor, e.ended, e.undo = nil, nil, nil, nil
+	e.pendingResp, e.replyText, e.askNames = nil, "", nil
+	e.respGen++
+	e.sittingOut = map[snowflake.ID]bool{} // everyone in the call plays in the next lesson
+	p := e.player
+	l := store.Lesson{Started: e.lessonAt, Ended: time.Now(), Topics: slices.Clone(e.topicsUsed), CostUSD: e.lessonUSD}
+	for _, w := range e.lessonWho {
+		l.Students = append(l.Students, w)
+	}
+	for _, line := range e.transcript {
+		if strings.TrimSpace(line.Text) != "" {
+			l.Transcript = append(l.Transcript, store.LessonLine{Who: line.Who, Text: strings.TrimSpace(line.Text)})
+		}
+	}
+	e.mu.Unlock()
+	go e.saveLesson(l)
+	if cut && p != nil {
+		p.Clear()
+	}
+	e.sendMu.Lock()
+	if e.session != nil {
+		_ = e.session.Close() // geminiLoop reconnects; fresh drops the old history
+	}
+	e.sendMu.Unlock()
+	e.logger.Info("lesson ended", "cut_audio", cut)
+	e.Notify()
+}
+
+// resetLessonLocked clears the turn, rotation, and topic state of the last
+// lesson. Call with e.mu held.
+func (e *Engine) resetLessonLocked() {
+	e.rot = newRotation()
+	e.ended, e.prev, e.lastFloor, e.turn, e.undo = nil, nil, nil, nil, nil
+	e.topic, e.planned, e.topicHeard, e.topicTurns, e.topicsUsed, e.tries = "", "", map[snowflake.ID]bool{}, 0, nil, 0
+}
+
+// SetSittingOut takes a student out of the lesson or brings them back. A
+// student who sits out leaves the rotation, and their mic is never forwarded.
+// If it is their turn, the turn ends.
+func (e *Engine) SetSittingOut(userID snowflake.ID, out bool) {
+	e.mu.Lock()
+	if out == e.sittingOut[userID] {
+		e.mu.Unlock()
+		return
+	}
+	if !out {
+		delete(e.sittingOut, userID)
+		e.mu.Unlock()
+		e.logger.Info("student joined the lesson", "user", userID)
+		e.Notify()
+		return
+	}
+	e.sittingOut[userID] = true
+	if e.ended != nil && e.ended.UserID == userID {
+		e.ended = nil
+	}
+	if e.lastFloor != nil && e.lastFloor.UserID == userID {
+		e.lastFloor = nil
+	}
+	if e.rot != nil && e.rot.onDeck == userID {
+		e.rot.onDeck = 0
+	}
+	e.logger.Info("student is sitting out", "user", userID)
+	if t := e.turn; t != nil && t.UserID == userID {
+		e.endTurnLocked("(" + e.spoken(t.Name) + " is sitting out now. Move on to the next student.)") // releases e.mu
+		return
+	}
+	e.mu.Unlock()
+	e.Notify()
+}
+
+// WrapUp closes any unanswered turn and asks the tutor for the closing recap.
+func (e *Engine) WrapUp() {
+	e.mu.Lock()
+	if !e.lesson {
+		e.mu.Unlock()
+		return
+	}
+	if t := e.turn; t != nil && !t.started {
+		e.turn = nil
+	}
+	e.lastFloor = nil
+	e.lesson, e.wrapping = false, true
+	e.mu.Unlock()
+	e.Notify()
+	rule := "Do not call any tools."
+	if e.isHybrid() {
+		rule = "Do not write TOPIC, NEXT, or GIVE lines."
+	}
+	e.sendText("(Time to wrap up. " + rule + " For each student, by name, say one thing they did well today and one thing to practise before next time. Then say goodbye.)")
+}
+
+// FinishTurn lets the student whose turn it is end it from the dashboard.
+// It reports whether that student had the floor.
+func (e *Engine) FinishTurn(profile int64) bool {
+	e.mu.Lock()
+	t := e.turn
+	if t == nil || profile == 0 || t.profile != profile || !t.Open {
+		e.mu.Unlock()
+		return false
+	}
+	t.done = true
+	if t.started {
+		e.endTurnLocked("")
+	} else {
+		e.endTurnLocked("(" + e.spoken(t.Name) + " passed this turn.)")
+	}
+	return true
+}
+
+// Skip ends the current turn now.
+func (e *Engine) Skip() {
+	e.mu.Lock()
+	t := e.turn
+	if t == nil {
+		e.mu.Unlock()
+		return
+	}
+	e.endTurnLocked("(" + e.spoken(t.Name) + " passed this turn.)")
+}
+
+// Reconfigure sends the current prompt and roster to a running session, and
+// applies the speaking speed.
+func (e *Engine) Reconfigure() {
+	s, err := e.store.Settings()
+	if err != nil {
+		return
+	}
+	e.mu.Lock()
+	if e.player != nil {
+		e.player.SetSpeed(s.Live.SpeedValue())
+	}
+	e.mu.Unlock()
+	e.send(func(sess liveSession) error {
+		return sess.SendContextUpdate(genai.LiveClientContextUpdate{
+			SystemInstruction: genai.NewContentFromText(e.instruction(s), genai.RoleUser),
+		})
+	})
 }
