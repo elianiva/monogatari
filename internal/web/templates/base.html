@@ -1,0 +1,44 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensei</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=M+PLUS+Rounded+1c:wght@700;800&display=swap">
+<link rel="stylesheet" href="{{asset "app.css"}}">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23ff5fa2'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='white'%3E先%3C/text%3E%3C/svg%3E">
+<script type="module" src="{{asset "datastar.js"}}"></script>
+<script type="module" src="{{asset "select.js"}}"></script>
+</head>
+<body>
+{{end}}
+
+{{define "nav"}}
+<nav class="dock" data-signals="{menu: false}" data-class:open="$menu" data-on:click__outside="$menu = false">
+  <div class="dock-items">
+    <span class="dock-who"><span class="avatar">{{initials .Name}}</span>{{.Name}}</span>
+    <a href="/" class="dock-item c0 {{if eq .Nav "room"}}here{{end}}"><b>部屋</b>Room</a>
+    {{if .Viewer.Admin}}
+    <a href="/students" class="dock-item c1 {{if or (eq .Nav "students") (eq .Nav "student")}}here{{end}}"><b>生徒</b>Students</a>
+    <a href="/settings" class="dock-item c2 {{if eq .Nav "settings"}}here{{end}}"><b>設定</b>Settings</a>
+    <a href="/logs" class="dock-item c3 {{if eq .Nav "logs"}}here{{end}}"><b>記録</b>Logs</a>
+    {{else}}
+    <a href="/profile" class="dock-item c1 {{if eq .Nav "profile"}}here{{end}}"><b>私</b>Profile</a>
+    {{end}}
+    <a href="/lessons" class="dock-item c4 {{if or (eq .Nav "lessons") (eq .Nav "lesson")}}here{{end}}"><b>授業</b>Lessons</a>
+    <button class="dock-item ink" data-on:click="@post('/logout')"><b>またね</b>Sign out</button>
+  </div>
+  <button class="dock-btn" data-on:click="$menu = !$menu" aria-label="Menu">
+    <span class="mark">先</span>
+    <span class="dock-label">{{pageLabel .Nav}}</span>
+  </button>
+</nav>
+{{end}}
+
+{{define "foot"}}
+<div id="toast"></div>
+</body>
+</html>
+{{end}}

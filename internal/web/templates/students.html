@@ -1,0 +1,23 @@
+{{define "students"}}{{template "head" .}}{{template "nav" .}}
+<main class="page">
+  <div class="page-head">
+    <h1><span class="kana">せいと</span>Students</h1>
+    <form class="inline-add" data-signals="{newName: ''}" data-on:submit__prevent="@post('/api/users')">
+      <input data-bind="newName" placeholder="New student">
+      <button class="btn primary" type="submit" data-attr:disabled="!$newName.trim()">Add</button>
+    </form>
+  </div>
+  <div class="wall">
+    {{range $i, $u := .Data}}
+    <a class="mini-card c{{mod $i 6}}" href="/students/{{$u.ID}}">
+      <span class="idcard-photo">{{initials $u.Name}}</span>
+      <span class="mini-read">{{$u.Reading}}</span>
+      <span class="mini-name">{{$u.Name}}</span>
+      <span class="mini-sub"><span class="chip">{{$u.Level}}</span>{{if $u.Discord}}<span class="mono">@{{$u.Discord}}</span>{{end}}</span>
+    </a>
+    {{else}}
+    <div class="empty">No students yet.</div>
+    {{end}}
+  </div>
+</main>
+{{template "foot" .}}{{end}}

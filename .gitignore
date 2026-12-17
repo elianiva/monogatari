@@ -12,18 +12,18 @@ go.work.sum
 *.prof
 *.pprof
 coverage.*
-
 # Secrets and local config
 .env
 .env.*
 !.env.example
-
 # Editors and OS
 .idea/
 .vscode/
 *.swp
 .DS_Store
-
 # Amp scratch
 .amp/
 /data/
+/sensei
+*.db
+*.db-*
