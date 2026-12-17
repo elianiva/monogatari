@@ -2,15 +2,22 @@ package web
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"html/template"
+	"monogatari/internal/store"
 	"net"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/starfederation/datastar-go/datastar"
 )
 
 const cookieName = "sensei"
@@ -101,4 +108,100 @@ func clientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return h
+}
+
+// sessionSecret keeps one signing key in the database so sessions survive restarts.
+func sessionSecret(st *store.Store) ([]byte, error) {
+	if v, err := st.Get("session_secret"); err == nil && v != "" {
+		return hex.DecodeString(v)
+	}
+	b := make([]byte, 32)
+	rand.Read(b)
+	return b, st.Set(map[string]string{"session_secret": hex.EncodeToString(b)})
+}
+
+type handler func(http.ResponseWriter, *http.Request, Viewer)
+
+func (s *Server) auth(admin bool, h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		v, ok := s.viewer(r)
+		if !ok {
+			if r.Header.Get("Datastar-Request") != "" {
+				_ = datastar.NewSSE(w, r).Redirect("/login")
+				return
+			}
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		if admin && !v.Admin {
+			http.Error(w, "Admins only", http.StatusForbidden)
+			return
+		}
+		h(w, r, v)
+	}
+}
+
+func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.viewer(r); ok {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	s.render(w, "login", Viewer{}, s.passphrase != "")
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Mode     string `json:"mode"`
+		Name     string `json:"name"`
+		Reading  string `json:"reading"`
+		Password string `json:"password"`
+		Pass     string `json:"pass"`
+	}
+	if err := datastar.ReadSignals(r, &in); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	fail := func(msg string) {
+		_ = datastar.NewSSE(w, r).PatchElements(`<p id="login-error" class="form-error">` + template.HTMLEscapeString(msg) + `</p>`)
+	}
+	ip := clientIP(r)
+	if s.blocked(ip) {
+		fail("Too many wrong tries. Try again in a few minutes.")
+		return
+	}
+	if in.Mode == "admin" {
+		if subtle.ConstantTimeCompare([]byte(in.Password), []byte(s.password)) != 1 {
+			s.failed(ip)
+			fail("Wrong password.")
+			return
+		}
+		s.setSession(w, Viewer{Admin: true})
+	} else {
+		name := strings.TrimSpace(in.Name)
+		if name == "" {
+			fail("Enter your name.")
+			return
+		}
+		if s.passphrase != "" && subtle.ConstantTimeCompare([]byte(in.Pass), []byte(s.passphrase)) != 1 {
+			s.failed(ip)
+			fail("Wrong passphrase.")
+			return
+		}
+		u, err := s.store.UserByName(name)
+		if err != nil {
+			fail(err.Error())
+			return
+		}
+		if r := strings.TrimSpace(in.Reading); r != "" && r != u.Reading {
+			u.Reading = r
+			if err := s.store.SaveUser(u); err != nil {
+				fail(err.Error())
+				return
+			}
+			s.engine.Reconfigure()
+		}
+		s.setSession(w, Viewer{UserID: u.ID})
+		s.engine.Notify()
+	}
+	_ = datastar.NewSSE(w, r).Redirect("/")
 }
