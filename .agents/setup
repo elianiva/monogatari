@@ -19,12 +19,13 @@ if ! command -v go >/dev/null || [ "$(go env GOVERSION)" != "go$want" ]; then
   rm -rf "$tmp"
 fi
 
-marker="# monogatari Go toolchain"
+marker="# monogatari Go toolchain and native libraries"
 if ! grep -Fqx "$marker" "$HOME/.bash_profile" 2>/dev/null; then
   cat >> "$HOME/.bash_profile" <<PROFILE
 
 $marker
 export PATH="\$HOME/sdk/go/bin:\$HOME/go/bin:\$PATH"
+export PKG_CONFIG_PATH="\$HOME/.local/lib/pkgconfig" LD_LIBRARY_PATH="\$HOME/.local/lib"
 PROFILE
 fi
 
@@ -33,6 +34,10 @@ go mod download
 
 echo "== dev tools"
 scripts/install-tools.sh
+
+echo "== native libraries"
+scripts/install-native.sh
+export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig" LD_LIBRARY_PATH="$HOME/.local/lib"
 
 echo "== build"
 go build ./...

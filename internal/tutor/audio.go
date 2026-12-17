@@ -21,7 +21,7 @@ const (
 func toGemini(stereo []int16) []int16 {
 	n := len(stereo) / 6
 	out := make([]int16, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		var sum int32
 		for _, s := range stereo[i*6 : i*6+6] {
 			sum += int32(s)

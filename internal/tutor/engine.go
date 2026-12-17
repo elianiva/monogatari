@@ -383,7 +383,7 @@ func (e *Engine) Start() error {
 	go func() {
 		defer close(done)
 		err := e.run(ctx, s)
-		e.shutdown()
+		e.shutdown() //nolint:contextcheck // shutdown runs after ctx is cancelled, so it cannot use it
 		if err != nil && ctx.Err() == nil {
 			e.setStatus(Offline, err.Error())
 			return
@@ -498,7 +498,7 @@ func (e *Engine) run(ctx context.Context, s store.Settings) error {
 func (e *Engine) shutdown() {
 	e.sendMu.Lock()
 	if e.session != nil {
-		e.session.Close()
+		_ = e.session.Close()
 		e.session = nil
 	}
 	e.sendMu.Unlock()
@@ -866,7 +866,7 @@ func (e *Engine) geminiLoop(ctx context.Context, s store.Settings) {
 			e.session = nil
 		}
 		e.sendMu.Unlock()
-		sess.Close()
+		_ = sess.Close()
 		if ctx.Err() == nil {
 			e.setStatus(Connecting, "")
 			e.logger.Info("gemini reconnecting")
@@ -911,7 +911,7 @@ func (e *Engine) receive(ctx context.Context, sess liveSession, handle string, u
 			e.handleToolCalls(msg.ToolCall.FunctionCalls)
 		}
 		if sc := msg.ServerContent; sc != nil {
-			e.handleContent(sc)
+			e.handleContent(sc) //nolint:contextcheck // the lesson recap outlives the Live session that ends it
 		}
 	}
 	return handle
@@ -1006,14 +1006,15 @@ func (e *Engine) handleContent(sc *genai.LiveServerContent) {
 		if len(e.transcript) > 0 {
 			e.transcript[len(e.transcript)-1].Done = true
 		}
-		if t := e.turn; speak {
+		switch t := e.turn; {
+		case speak:
 			// Sensei is about to ask; the mic opens after that reply.
-		} else if t != nil && t.Phase == "prompt" {
+		case t != nil && t.Phase == "prompt":
 			t.Phase = "answer" // the mic opens in tick once the tutor's audio has played
-		} else if t != nil && t.answered {
+		case t != nil && t.answered:
 			t.answered, t.FollowUp = false, true
 			e.logger.Info("floor stays with last student", "student", t.Name)
-		} else if t == nil && e.lesson && e.lastFloor != nil && e.inCallLocked(e.lastFloor.UserID) {
+		case t == nil && e.lesson && e.lastFloor != nil && e.inCallLocked(e.lastFloor.UserID):
 			e.turnSeq++
 			e.turn = &turnState{Turn: Turn{ID: e.turnSeq, UserID: e.lastFloor.UserID, Name: e.lastFloor.Name, Phase: "answer", FollowUp: true}, profile: e.lastFloor.Profile}
 			e.logger.Info("floor stays with last student", "student", e.lastFloor.Name)
@@ -1056,13 +1057,14 @@ func (e *Engine) handleToolCalls(calls []*genai.FunctionCall) {
 		}
 		e.logger.Info("tool call", "name", c.Name, "args", c.Args, "result", res, "refused", refused)
 		r := &genai.FunctionResponse{ID: c.ID, Name: c.Name, Response: res}
-		if refused && res["say_now"] != nil {
+		switch {
+		case refused && res["say_now"] != nil:
 			// Sensei moved on too early: it must speak to put it right.
 			r.Scheduling = genai.FunctionResponseSchedulingWhenIdle
-		} else if refused {
+		case refused:
 			// Keep quiet so the student can still answer the open question.
 			r.Scheduling = genai.FunctionResponseSchedulingSilent
-		} else if c.Name != "set_topic" {
+		case c.Name != "set_topic":
 			if pick, _ := res["student"].(string); pick != "" {
 				e.mu.Lock()
 				if t := e.turn; t != nil {
@@ -1402,7 +1404,7 @@ func (e *Engine) assignTurn(args map[string]any) (res map[string]any, refused bo
 		present = append(present, parts[i].UserID)
 	}
 	var pick *Participant
-	comeBack := false
+	var comeBack bool
 	if name != "" {
 		users, _ := e.store.Users()
 		for i := range parts {
@@ -1570,7 +1572,7 @@ func (e *Engine) ReceiveOpusFrame(userID snowflake.ID, packet *voice.Packet) err
 	pcm := make([]int16, 5760*2)
 	n, err := dec.Decode(packet.Opus, pcm)
 	if err != nil {
-		return nil // a corrupt frame is not worth tearing down the receiver
+		return nil //nolint:nilerr // a corrupt frame is not worth tearing down the receiver
 	}
 	stereo := pcm[:n*2]
 	loud := rms(stereo) > speechRMS
@@ -1886,7 +1888,7 @@ func (e *Engine) endLesson(cut bool) {
 	}
 	e.sendMu.Lock()
 	if e.session != nil {
-		e.session.Close() // geminiLoop reconnects; fresh drops the old history
+		_ = e.session.Close() // geminiLoop reconnects; fresh drops the old history
 	}
 	e.sendMu.Unlock()
 	e.logger.Info("lesson ended", "cut_audio", cut)

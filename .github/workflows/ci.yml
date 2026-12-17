@@ -27,6 +27,8 @@ jobs:
           go-version-file: go.mod
       - name: Install tools
         run: scripts/install-tools.sh
+      - name: Install native libraries
+        run: scripts/install-native.sh
       - name: Check generated templates are current
         # The *_templ.go files are committed so a build needs no templ.
         run: |
@@ -50,6 +52,8 @@ jobs:
           go-version-file: go.mod
       - name: Install tools
         run: scripts/install-tools.sh
+      - name: Install native libraries
+        run: scripts/install-native.sh
       # The linter type-checks by compiling and keeps its own analysis cache,
       # so a run after the first looks only at what changed.
       - uses: actions/cache@v6
@@ -68,6 +72,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Install native libraries
+        run: scripts/install-native.sh
       - name: Test
         run: go test -race ./...
 

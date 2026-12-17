@@ -110,7 +110,7 @@ func (h *hybridSession) SendRealtimeInput(in genai.LiveRealtimeInput) error {
 			return nil
 		}
 		h.recording = false
-		parts := append(h.clipParts, &genai.Part{InlineData: &genai.Blob{MIMEType: "audio/wav", Data: wavFile(h.clip, geminiRate)}})
+		parts := slices.Concat(h.clipParts, []*genai.Part{{InlineData: &genai.Blob{MIMEType: "audio/wav", Data: wavFile(h.clip, geminiRate)}}})
 		h.clip, h.clipParts = nil, nil
 		h.addUserLocked(parts, true)
 	case in.Audio != nil:
@@ -597,7 +597,7 @@ func splitHeard(text string) (heard, speech string) {
 // wavFile wraps 16-bit mono PCM in a WAV header.
 func wavFile(pcm []byte, rate int) []byte {
 	var b bytes.Buffer
-	w := func(v any) { binary.Write(&b, binary.LittleEndian, v) }
+	w := func(v any) { _ = binary.Write(&b, binary.LittleEndian, v) } // writes to a bytes.Buffer cannot fail
 	b.WriteString("RIFF")
 	w(uint32(36 + len(pcm)))
 	b.WriteString("WAVEfmt ")

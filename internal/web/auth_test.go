@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"monogatari/internal/store"
 	"monogatari/internal/tutor"
 	"net/http"
@@ -26,7 +27,7 @@ func newTestServer(t *testing.T, passphrase string) http.Handler {
 
 // signIn posts the sign-in form from addr and reports whether it set a session.
 func signIn(h http.Handler, addr, body string) bool {
-	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(body))
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/login", strings.NewReader(body))
 	req.Header.Set("Datastar-Request", "true")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Forwarded-For", addr)

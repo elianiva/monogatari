@@ -116,7 +116,9 @@ func (e *Engine) saveLesson(l store.Lesson) {
 	}
 	for _, r := range recap {
 		if r.Profile != 0 && strings.TrimSpace(r.Practise) != "" {
-			e.store.AddNote(r.Profile, store.Note{Target: r.Practise, Outcome: store.ReviewOutcome, Note: "from the lesson recap"})
+			if err := e.store.AddNote(r.Profile, store.Note{Target: r.Practise, Outcome: store.ReviewOutcome, Note: "from the lesson recap"}); err != nil {
+				e.logger.Warn("save review item", "student", r.Name, "err", err)
+			}
 		}
 	}
 	e.logger.Info("lesson recap saved", "id", id, "students", len(recap), "usd", fmt.Sprintf("%.4f", usd))

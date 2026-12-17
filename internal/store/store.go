@@ -295,7 +295,7 @@ func (s *Store) Settings() (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var k, v string
 		if err := rows.Scan(&k, &v); err != nil {
@@ -306,7 +306,7 @@ func (s *Store) Settings() (Settings, error) {
 	turn, _ := strconv.Atoi(m["turn_seconds"])
 	silence, _ := strconv.Atoi(m["silence_ms"])
 	var live Live
-	json.Unmarshal([]byte(m["live"]), &live)
+	_ = json.Unmarshal([]byte(m["live"]), &live) // a bad value keeps the defaults
 	return Settings{
 		Live:         live,
 		DiscordToken: m["discord_token"],
@@ -339,7 +339,7 @@ func (s *Store) Set(kv map[string]string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op after Commit
 	for k, v := range kv {
 		if (k == "discord_token" || k == "gemini_key" || k == "fish_key") && strings.TrimSpace(v) == "" {
 			continue
@@ -365,7 +365,7 @@ func (s *Store) Users() ([]User, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []User
 	for rows.Next() {
 		u, err := scanUser(rows)
@@ -440,7 +440,7 @@ func (s *Store) Notes(userID int64, limit int) ([]Note, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Note
 	for rows.Next() {
 		var n Note
@@ -522,7 +522,7 @@ func (s *Store) Lessons(limit int) ([]Lesson, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Lesson
 	for rows.Next() {
 		l, err := scanLesson(rows)
@@ -551,9 +551,10 @@ func scanLesson(r interface{ Scan(...any) error }) (Lesson, error) {
 			l.Topics = append(l.Topics, t)
 		}
 	}
-	json.Unmarshal([]byte(students), &l.Students)
-	json.Unmarshal([]byte(transcript), &l.Transcript)
-	json.Unmarshal([]byte(recap), &l.Recap)
+	// A bad column leaves that part of the lesson empty.
+	_ = json.Unmarshal([]byte(students), &l.Students)
+	_ = json.Unmarshal([]byte(transcript), &l.Transcript)
+	_ = json.Unmarshal([]byte(recap), &l.Recap)
 	return l, nil
 }
 
@@ -564,7 +565,7 @@ func (s *Store) LessonNotes(profile int64, l Lesson) ([]Note, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Note
 	for rows.Next() {
 		var n Note

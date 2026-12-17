@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,13 +18,13 @@ var httpClient = &http.Client{Timeout: 10 * time.Second}
 
 // discordGet calls the Discord REST API with the bot token.
 func discordGet(token, path string, out any) error {
-	req, _ := http.NewRequest(http.MethodGet, "https://discord.com/api/v10"+path, nil)
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://discord.com/api/v10"+path, nil)
 	req.Header.Set("Authorization", "Bot "+token)
 	res, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("Discord returned %s", res.Status)
 	}

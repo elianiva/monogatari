@@ -71,13 +71,13 @@ func Mount(mux *http.ServeMux, who func(*http.Request) (Who, bool), saveLevel fu
 			Text string `json:"_text"`
 		}
 		_ = datastar.ReadSignals(r, &s) // bad input leaves the answer empty, which Write ignores
-		room.Write(t, s.Text)
+		room.Write(t, s.Text)           //nolint:contextcheck // the room outlives any one request, so its goroutines must not use the request context
 	}))
 	post("report", tok(func(t string, _ *http.Request) { room.Report(t) }))
-	post("ready", tok(func(t string, _ *http.Request) { room.ToggleReady(t) }))
-	post("leave", tok(func(t string, _ *http.Request) { room.Leave(t) }))
+	post("ready", tok(func(t string, _ *http.Request) { room.ToggleReady(t) })) //nolint:contextcheck // the room outlives any one request
+	post("leave", tok(func(t string, _ *http.Request) { room.Leave(t) }))       //nolint:contextcheck // the room outlives any one request
 	post("abort", tok(func(t string, _ *http.Request) { room.Abort(t) }))
-	post("kick", tok(func(t string, r *http.Request) { room.Kick(t, r.URL.Query().Get("id")) }))
+	post("kick", tok(func(t string, r *http.Request) { room.Kick(t, r.URL.Query().Get("id")) })) //nolint:contextcheck // the room outlives any one request
 	post("brief", tok(func(t string, r *http.Request) { room.SetStep(t, qint(r, "d")) }))
 	post("toggle", tok(func(t string, r *http.Request) { room.Toggle(t, r.URL.Query().Get("k")) }))
 	post("furi", tok(func(t string, _ *http.Request) { room.ToggleFuri(t) }))

@@ -16,9 +16,10 @@ func TestStretchKeepsPitch(t *testing.T) {
 	for _, speed := range []float64{0.9, 0.8, 0.7} {
 		s := newStretcher(speed)
 		var out []int16
-		for i, n := 0, 0; i < len(in); i += n {
-			n = min(len(in)-i, 317+(i/317)%5*211) // uneven chunk sizes
+		for i := 0; i < len(in); {
+			n := min(len(in)-i, 317+(i/317)%5*211) // uneven chunk sizes
 			out = append(out, s.push(in[i:i+n])...)
+			i += n
 		}
 		out = append(out, s.flush()...)
 

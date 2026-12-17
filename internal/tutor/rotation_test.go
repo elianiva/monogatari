@@ -13,10 +13,10 @@ func TestRotationRounds(t *testing.T) {
 	var prev snowflake.ID
 	orders := map[string]bool{}
 	seq := 0
-	for round := 0; round < 200; round++ {
+	for round := range 200 {
 		seen := map[snowflake.ID]bool{}
 		order := ""
-		for k := 0; k < len(p); k++ {
+		for range p {
 			seq++
 			deck := r.onDeck
 			id, back := r.pick(p, seq)
@@ -106,7 +106,7 @@ func TestOnDeckPredictsNextPick(t *testing.T) {
 // With three students, whoever ends a round must not open the next two
 // turns ahead of the student who went first: Y D F | D F was the bug.
 func TestRotationRoundBoundary(t *testing.T) {
-	for i := 0; i < 200; i++ {
+	for range 200 {
 		r := newRotation()
 		p := []snowflake.ID{1, 2, 3}
 		var order []snowflake.ID

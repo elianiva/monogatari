@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"log/slog"
 	"monogatari/internal/game"
 	"monogatari/internal/store"
@@ -19,19 +21,27 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		slog.Error("monogatari", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	addr := ":" + env("PORT", "8080")
 	st, err := store.Open(env("DB_PATH", "monogatari.db"))
 	if err != nil {
-		slog.Error("open database", "err", err)
-		os.Exit(1)
+		return fmt.Errorf("open database: %w", err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 
 	// Secrets in the environment fill the settings until the admin saves them in the dashboard.
 	for envKey, setting := range map[string]string{"GEMINI_API_KEY": "gemini_key", "DISCORD_TOKEN": "discord_token", "FISH_API_KEY": "fish_key"} {
 		if v := os.Getenv(envKey); v != "" {
 			if cur, _ := st.Get(setting); cur == "" {
-				st.Set(map[string]string{setting: v})
+				if err := st.Set(map[string]string{setting: v}); err != nil {
+					return fmt.Errorf("save %s: %w", envKey, err)
+				}
 			}
 		}
 	}
@@ -51,7 +61,7 @@ func main() {
 	password := os.Getenv("ADMIN_PASSWORD")
 	if password == "" {
 		b := make([]byte, 6)
-		rand.Read(b)
+		_, _ = rand.Read(b) // never fails on Linux
 		password = hex.EncodeToString(b)
 		slog.Warn("ADMIN_PASSWORD is not set; using a one-time password", "password", password)
 	}
@@ -62,26 +72,29 @@ func main() {
 
 	srv, err := web.New(st, eng, password, passphrase)
 	if err != nil {
-		slog.Error("load templates", "err", err)
-		os.Exit(1)
+		return fmt.Errorf("load templates: %w", err)
 	}
 
-	httpSrv := &http.Server{Addr: addr, Handler: srv.Handler()}
+	httpSrv := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	failed := make(chan error, 1)
 	go func() {
 		slog.Info("dashboard listening", "addr", addr)
-		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("http server", "err", err)
-			os.Exit(1)
+		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			failed <- err
 		}
 	}()
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
+	select {
+	case err := <-failed:
+		return fmt.Errorf("http server: %w", err)
+	case <-stop:
+	}
 	eng.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	httpSrv.Shutdown(ctx)
+	return httpSrv.Shutdown(ctx)
 }
 
 func env(key, fallback string) string {

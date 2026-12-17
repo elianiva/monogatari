@@ -53,10 +53,10 @@ func (s *stretcher) push(mono []int16) []int16 {
 		if s.tail != nil {
 			k = s.bestMatch(lo, hi)
 		}
-		for i := 0; i < stretchWin; i++ {
+		for i := range stretchWin {
 			s.ola[i] += s.in[k+i] * hann[i]
 		}
-		for i := 0; i < stretchHop; i++ {
+		for i := range stretchHop {
 			out = append(out, clamp16(s.ola[i]))
 		}
 		copy(s.ola, s.ola[stretchHop:])

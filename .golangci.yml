@@ -26,6 +26,15 @@ linters:
   exclusions:
     # templ output is generated; golangci-lint skips files marked as generated.
     generated: lax
+    rules:
+      # The tutor's and dashboard's errors are sentences shown to people in a
+      # toast, so they keep their capitals and full stops.
+      - path: internal/(tutor|web)/
+        text: "ST1005"
+        linters: [staticcheck]
+      # The store queries a local SQLite file; a context would cancel nothing.
+      - path: internal/store/
+        linters: [noctx]
 
 formatters:
   enable:

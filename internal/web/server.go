@@ -17,6 +17,7 @@ import (
 	"monogatari/internal/store"
 	"monogatari/internal/tutor"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,7 +91,7 @@ func New(st *store.Store, eng *tutor.Engine, adminPassword, passphrase string) (
 // staticVersion hashes the embedded static files.
 func staticVersion() string {
 	h := sha256.New()
-	fs.WalkDir(staticFS, "static", func(path string, d fs.DirEntry, err error) error {
+	_ = fs.WalkDir(staticFS, "static", func(path string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			b, _ := staticFS.ReadFile(path)
 			h.Write(b)
@@ -119,11 +120,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
 		clearSession(w)
-		datastar.NewSSE(w, r).Redirect("/login")
+		_ = datastar.NewSSE(w, r).Redirect("/login")
 	})
 
 	mux.HandleFunc("GET /{$}", s.auth(false, s.roomPage))
-	mux.HandleFunc("GET /story", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) { s.render(w, r, "story", v, nil) }))
+	mux.HandleFunc("GET /story", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) { s.render(w, "story", v, nil) }))
 	game.Mount(mux, s.player, s.savePlayerLevel)
 	mux.HandleFunc("GET /sse/room", s.auth(false, s.roomStream))
 	mux.HandleFunc("GET /profile", s.auth(false, s.profilePage))
@@ -157,7 +158,7 @@ func (s *Server) auth(admin bool, h handler) http.HandlerFunc {
 		v, ok := s.viewer(r)
 		if !ok {
 			if r.Header.Get("Datastar-Request") != "" {
-				datastar.NewSSE(w, r).Redirect("/login")
+				_ = datastar.NewSSE(w, r).Redirect("/login")
 				return
 			}
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -178,7 +179,7 @@ type page struct {
 	Data   any
 }
 
-func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, v Viewer, data any) {
+func (s *Server) render(w http.ResponseWriter, name string, v Viewer, data any) {
 	p := page{Viewer: v, Nav: name, Data: data, Name: "Admin"}
 	if !v.Admin {
 		if u, err := s.store.User(v.UserID); err == nil {
@@ -191,7 +192,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, v V
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	buf.WriteTo(w)
+	_, _ = buf.WriteTo(w) // the client went away
 }
 
 func (s *Server) fragment(name string, data any) string {
@@ -207,7 +208,7 @@ func (s *Server) toast(sse *datastar.ServerSentEventGenerator, msg string, isErr
 	if isErr {
 		cls += " error"
 	}
-	sse.PatchElements(fmt.Sprintf(`<div id="toast" class="%s">%s</div>`, cls, template.HTMLEscapeString(msg)), datastar.WithModeReplace())
+	_ = sse.PatchElements(fmt.Sprintf(`<div id="toast" class="%s">%s</div>`, cls, template.HTMLEscapeString(msg)), datastar.WithModeReplace())
 }
 
 // ---- Login ----
@@ -217,7 +218,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, "login", Viewer{}, s.passphrase != "")
+	s.render(w, "login", Viewer{}, s.passphrase != "")
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -233,7 +234,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fail := func(msg string) {
-		datastar.NewSSE(w, r).PatchElements(`<p id="login-error" class="form-error">` + template.HTMLEscapeString(msg) + `</p>`)
+		_ = datastar.NewSSE(w, r).PatchElements(`<p id="login-error" class="form-error">` + template.HTMLEscapeString(msg) + `</p>`)
 	}
 	ip := clientIP(r)
 	if s.blocked(ip) {
@@ -274,7 +275,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.setSession(w, Viewer{UserID: u.ID})
 		s.engine.Notify()
 	}
-	datastar.NewSSE(w, r).Redirect("/")
+	_ = datastar.NewSSE(w, r).Redirect("/")
 }
 
 // ---- Room ----
@@ -322,7 +323,7 @@ func (s *Server) roomData(v Viewer) roomData {
 }
 
 func (s *Server) roomPage(w http.ResponseWriter, r *http.Request, v Viewer) {
-	s.render(w, r, "room", v, s.roomData(v))
+	s.render(w, "room", v, s.roomData(v))
 }
 
 // roomStream pushes the room whenever the engine changes, at most every 150 ms,
@@ -425,13 +426,13 @@ func (s *Server) lessonsPage(w http.ResponseWriter, r *http.Request, v Viewer) {
 			mine = append(mine, l)
 		}
 	}
-	s.render(w, r, "lessons", v, mine)
+	s.render(w, "lessons", v, mine)
 }
 
 func (s *Server) lessonPage(w http.ResponseWriter, r *http.Request, v Viewer) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	l, err := s.store.Lesson(id)
-	if err != nil || !(v.Admin || l.Has(v.UserID)) {
+	if err != nil || (!v.Admin && !l.Has(v.UserID)) {
 		http.Redirect(w, r, "/lessons", http.StatusSeeOther)
 		return
 	}
@@ -450,7 +451,7 @@ func (s *Server) lessonPage(w http.ResponseWriter, r *http.Request, v Viewer) {
 		}
 		d.Recap = own
 	}
-	s.render(w, r, "lesson", v, d)
+	s.render(w, "lesson", v, d)
 }
 
 // ---- Profiles ----
@@ -474,7 +475,7 @@ func (s *Server) profilePage(w http.ResponseWriter, r *http.Request, v Viewer) {
 		nav = "student"
 	}
 	notes, _ := s.store.Notes(u.ID, 20)
-	s.render(w, r, nav, v, profileData{User: u, Notes: notes})
+	s.render(w, nav, v, profileData{User: u, Notes: notes})
 }
 
 type profileData struct {
@@ -524,14 +525,14 @@ func (s *Server) studentsPage(w http.ResponseWriter, r *http.Request, v Viewer) 
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.render(w, r, "students", v, users)
+	s.render(w, "students", v, users)
 }
 
 func (s *Server) addUser(w http.ResponseWriter, r *http.Request, v Viewer) {
 	var in struct {
 		NewName string `json:"newName"`
 	}
-	datastar.ReadSignals(r, &in)
+	_ = datastar.ReadSignals(r, &in) // bad input leaves the fields empty, which is handled below
 	sse := datastar.NewSSE(w, r)
 	if strings.TrimSpace(in.NewName) == "" {
 		return
@@ -541,7 +542,7 @@ func (s *Server) addUser(w http.ResponseWriter, r *http.Request, v Viewer) {
 		s.toast(sse, err.Error(), true)
 		return
 	}
-	sse.Redirect(fmt.Sprintf("/students/%d", u.ID))
+	_ = sse.Redirect(fmt.Sprintf("/students/%d", u.ID))
 }
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, v Viewer) {
@@ -552,7 +553,7 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, v Viewer) {
 		return
 	}
 	s.engine.Notify()
-	sse.Redirect("/students")
+	_ = sse.Redirect("/students")
 }
 
 // ---- Settings ----
@@ -624,13 +625,13 @@ func japaneseVoices(key string) [][2]string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", "https://generativelanguage.googleapis.com/v1beta/voices?type=prebuilt&languageCode=ja-JP&pageSize=1000", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://generativelanguage.googleapis.com/v1beta/voices?type=prebuilt&languageCode=ja-JP&pageSize=1000", nil)
 	req.Header.Set("x-goog-api-key", key)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var body struct {
 		Voices []struct {
 			ID          string `json:"id"`
@@ -653,7 +654,7 @@ func japaneseVoices(key string) [][2]string {
 	}
 	num := func(id string) int { n, _ := strconv.Atoi(id[strings.LastIndex(id, "-")+1:]); return n }
 	sort.SliceStable(tutors, func(i, j int) bool { return num(tutors[i][0]) < num(tutors[j][0]) })
-	presetVoices.list = append(tutors, rest...)
+	presetVoices.list = slices.Concat(tutors, rest)
 	return presetVoices.list
 }
 
@@ -674,7 +675,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, v Viewer) 
 			"turnSeconds": set.TurnSeconds, "silenceMs": set.SilenceMs, "live": set.Live, "focus": set.Focus, "topics": set.Topics,
 		}),
 	}
-	s.render(w, r, "settings", v, d)
+	s.render(w, "settings", v, d)
 }
 
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, v Viewer) {
@@ -717,7 +718,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, v Viewer) 
 		return
 	}
 	s.engine.Reconfigure()
-	sse.MarshalAndPatchSignals(map[string]any{"discordToken": "", "geminiKey": "", "fishKey": ""})
+	_ = sse.MarshalAndPatchSignals(map[string]any{"discordToken": "", "geminiKey": "", "fishKey": ""})
 	msg := "Saved"
 	if s.engine.Snapshot().Status != tutor.Offline {
 		msg = "Saved. Prompt, speed, and turn timing apply now. Engine, voice, model, and turn ending apply when you restart the bot."
@@ -732,7 +733,7 @@ func (s *Server) discordOptions(w http.ResponseWriter, r *http.Request, v Viewer
 		GuildID      string `json:"guildId"`
 		ChannelID    string `json:"channelId"`
 	}
-	datastar.ReadSignals(r, &in)
+	_ = datastar.ReadSignals(r, &in) // bad input leaves the fields empty, which is handled below
 	sse := datastar.NewSSE(w, r)
 	token := in.DiscordToken
 	if token == "" {
@@ -753,7 +754,7 @@ func (s *Server) discordOptions(w http.ResponseWriter, r *http.Request, v Viewer
 			s.toast(sse, "Could not list channels: "+err.Error(), true)
 		}
 	}
-	sse.PatchElements(s.fragment("discord-pickers", map[string]any{
+	_ = sse.PatchElements(s.fragment("discord-pickers", map[string]any{
 		"Guilds": guilds, "Channels": channels, "GuildID": in.GuildID, "ChannelID": in.ChannelID,
 	}))
 }
@@ -762,7 +763,7 @@ func (s *Server) discordOptions(w http.ResponseWriter, r *http.Request, v Viewer
 
 func (s *Server) logsPage(w http.ResponseWriter, r *http.Request, v Viewer) {
 	lines, _ := s.engine.Logs().Lines()
-	s.render(w, r, "logs", v, lines)
+	s.render(w, "logs", v, lines)
 }
 
 func (s *Server) logsStream(w http.ResponseWriter, r *http.Request, v Viewer) {

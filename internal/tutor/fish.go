@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 
 	"google.golang.org/genai"
 )
@@ -27,7 +28,7 @@ func (f *fishVoice) stream(ctx context.Context, text string, play func([]byte)) 
 	body, _ := json.Marshal(map[string]any{
 		"text": text, "reference_id": f.voice, "format": "pcm", "sample_rate": ttsSampleRate, "latency": "balanced",
 	})
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.fish.audio/v1/tts", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.fish.audio/v1/tts", bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -38,7 +39,7 @@ func (f *fishVoice) stream(ctx context.Context, text string, play func([]byte)) 
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 500))
 		return fmt.Errorf("fish: %d: %s", res.StatusCode, bytes.TrimSpace(msg))
@@ -48,7 +49,7 @@ func (f *fishVoice) stream(ctx context.Context, text string, play func([]byte)) 
 	for {
 		n, err := res.Body.Read(buf)
 		if n > 0 {
-			pcm := append(odd, buf[:n]...)
+			pcm := slices.Concat(odd, buf[:n])
 			odd = nil
 			if len(pcm)%2 == 1 {
 				odd = []byte{pcm[len(pcm)-1]}

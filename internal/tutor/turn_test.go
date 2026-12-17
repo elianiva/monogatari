@@ -26,7 +26,9 @@ func newTurnRig(t *testing.T) *turnRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Set(map[string]string{"silence_ms": "300"})
+	if err := st.Set(map[string]string{"silence_ms": "300"}); err != nil {
+		t.Fatal(err)
+	}
 	e := New(st)
 	e.decoders = map[snowflake.ID]*opus.Decoder{}
 	e.heard = map[snowflake.ID]time.Time{}
@@ -45,24 +47,22 @@ func newTurnRig(t *testing.T) *turnRig {
 	return &turnRig{t: t, e: e, enc: enc}
 }
 
-// frames sends n 20 ms frames from user, loud (a tone) or silent.
-func (r *turnRig) frames(user snowflake.ID, n int, loud bool) {
+// frames sends n 20 ms frames of a loud tone from user.
+func (r *turnRig) frames(user snowflake.ID, n int) {
 	pcm := make([]int16, frameSamples*2)
+	for j := range frameSamples {
+		v := int16(8000 * math.Sin(float64(j)*2*math.Pi*220/discordRate))
+		pcm[2*j], pcm[2*j+1] = v, v
+	}
 	out := make([]byte, 4000)
-	for i := 0; i < n; i++ {
-		if loud {
-			for j := 0; j < frameSamples; j++ {
-				v := int16(8000 * math.Sin(float64(j)*2*math.Pi*220/discordRate))
-				pcm[2*j], pcm[2*j+1] = v, v
-			}
-		} else {
-			clear(pcm)
-		}
+	for range n {
 		size, err := r.enc.Encode(pcm, out)
 		if err != nil {
 			r.t.Fatal(err)
 		}
-		r.e.ReceiveOpusFrame(user, &voice.Packet{Opus: out[:size]})
+		if err := r.e.ReceiveOpusFrame(user, &voice.Packet{Opus: out[:size]}); err != nil {
+			r.t.Fatal(err)
+		}
 	}
 }
 
@@ -72,10 +72,11 @@ func (r *turnRig) pause() {
 	r.e.tick()
 }
 
-func (r *turnRig) openTurn(user snowflake.ID, profile int64) {
+// openTurn gives the floor to student 1, whose profile is 7.
+func (r *turnRig) openTurn() {
 	r.e.mu.Lock()
 	r.e.turnSeq++
-	r.e.turn = &turnState{Turn: Turn{ID: r.e.turnSeq, UserID: user, Name: "Dicha", Phase: "answer", Open: true}, profile: profile}
+	r.e.turn = &turnState{Turn: Turn{ID: r.e.turnSeq, UserID: 1, Name: "Dicha", Phase: "answer", Open: true}, profile: 7}
 	r.e.mu.Unlock()
 }
 
@@ -90,21 +91,21 @@ func (r *turnRig) holder() snowflake.ID {
 
 func TestPauseThenKeepTalkingResumesTurn(t *testing.T) {
 	r := newTurnRig(t)
-	r.openTurn(1, 7)
-	r.frames(1, 20, true)
+	r.openTurn()
+	r.frames(1, 20)
 	r.pause()
 	if r.holder() != 0 {
 		t.Fatal("a pause longer than the silence setting should end the answer")
 	}
-	r.frames(2, 10, true) // another student talking does not take the turn
+	r.frames(2, 10) // another student talking does not take the turn
 	if r.holder() != 0 {
 		t.Fatal("only the student who was cut off may resume")
 	}
-	r.frames(1, 2, true) // a short noise is not enough
+	r.frames(1, 2) // a short noise is not enough
 	if r.holder() != 0 {
 		t.Fatal("a 40 ms noise must not reopen the turn")
 	}
-	r.frames(1, resumeFrames, true)
+	r.frames(1, resumeFrames)
 	if r.holder() != 1 {
 		t.Fatal("speaking again right after the pause should give the turn back")
 	}
@@ -118,13 +119,13 @@ func TestPauseThenKeepTalkingResumesTurn(t *testing.T) {
 
 func TestResumeWindowCloses(t *testing.T) {
 	r := newTurnRig(t)
-	r.openTurn(1, 7)
-	r.frames(1, 20, true)
+	r.openTurn()
+	r.frames(1, 20)
 	r.pause()
 	r.e.mu.Lock()
 	r.e.endedAt = time.Now().Add(-resumeWindow - time.Millisecond)
 	r.e.mu.Unlock()
-	r.frames(1, 10, true)
+	r.frames(1, 10)
 	if r.holder() != 0 {
 		t.Fatal("talking after the window must not reopen the turn")
 	}
@@ -132,15 +133,15 @@ func TestResumeWindowCloses(t *testing.T) {
 
 func TestDoneBlocksResume(t *testing.T) {
 	r := newTurnRig(t)
-	r.openTurn(1, 7)
+	r.openTurn()
 	if r.e.FinishTurn(8) {
 		t.Fatal("another student must not end this turn")
 	}
-	r.frames(1, 20, true)
+	r.frames(1, 20)
 	if !r.e.FinishTurn(7) {
 		t.Fatal("the student should be able to end their own turn")
 	}
-	r.frames(1, 10, true)
+	r.frames(1, 10)
 	if r.holder() != 0 {
 		t.Fatal("after Done, talking must not reopen the turn")
 	}
@@ -151,14 +152,14 @@ func TestDoneBlocksResume(t *testing.T) {
 func TestAutoModeKeepsFloorDuringReply(t *testing.T) {
 	r := newTurnRig(t)
 	r.e.autoVAD = true
-	r.openTurn(1, 7)
-	r.frames(1, 20, true)
+	r.openTurn()
+	r.frames(1, 20)
 	r.pause()
 	if r.holder() != 1 {
 		t.Fatal("in automatic mode the silence timer must not end the answer")
 	}
 	r.e.replyStarted()
-	r.frames(1, 10, true) // a backchannel while Sensei talks
+	r.frames(1, 10) // a backchannel while Sensei talks
 	r.e.mu.Lock()
 	answered, stale := r.e.turn.answered, r.e.stale
 	r.e.mu.Unlock()
