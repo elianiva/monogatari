@@ -68,8 +68,9 @@
           <select data-bind="voice">{{range .Voices}}<option value="{{index . 0}}">{{index . 0}} · {{index . 1}}</option>{{end}}</select>
         </label>
         <label class="field" data-show="$live.engine == 'hybrid' && $live.tts == 'fish'"><span>Fish voice</span>
-          <select data-bind="live.fishVoice"><option value="">{{index (index .FishVoices 0) 1}}</option>{{range slice .FishVoices 1}}<option value="{{index . 0}}">{{index . 1}}</option>{{end}}</select>
+          <input data-bind="live.fishVoice" class="mono" list="fish-voices" placeholder="{{index (index .FishVoices 0) 1}}" autocomplete="off" spellcheck="false">
         </label>
+        <datalist id="fish-voices">{{range .FishVoices}}<option value="{{index . 0}}">{{index . 1}}</option>{{end}}</datalist>
         <label class="field"><span>Speaking speed</span>
           <select data-bind="live.speed">
             <option value="">Natural</option><option value="0.9">Slow · 90%</option>
