@@ -29,6 +29,7 @@ type Settings struct {
 	SilenceMs    int
 	Focus        string // today's lesson focus, e.g. て-form requests
 	Topics       string // conversation topics, one per line
+	Passphrase   string // students must enter it to sign in, when set
 	Live         Live
 }
 
@@ -320,6 +321,7 @@ func (s *Store) Settings() (Settings, error) {
 		Prompt:       m["prompt"],
 		Focus:        m["focus"],
 		Topics:       m["topics"],
+		Passphrase:   m["room_passphrase"],
 		TurnSeconds:  turn,
 		SilenceMs:    silence,
 	}, rows.Err()

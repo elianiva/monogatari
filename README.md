@@ -13,7 +13,7 @@ Go server, [Datastar](https://data-star.dev) UI, [templ](https://templ.guide) vi
 
 The sign-in page asks who is joining.
 
-- **Student:** your name, how to say it (Sensei uses this reading to pronounce your name), and the room passphrase when `ROOM_PASSPHRASE` is set. A new name creates a profile.
+- **Student:** your name, how to say it (Sensei uses this reading to pronounce your name), and the room passphrase when the admin set one. A new name creates a profile.
 - **Admin:** the admin password.
 
 Students see the Room, the Story game, their own Profile, and the Lessons they took part in. The admin also sees Students, Settings, and Logs. Five failed sign-ins from one address in 10 minutes block that address for the rest of the window.
@@ -132,7 +132,7 @@ Sensei's settings, keys, prompt, voices, and topics live in the dashboard's Sett
 | `PORT` | `8080` | Listen port |
 | `DB_PATH` | `monogatari.db` | SQLite file for settings, students, notes, and lessons |
 | `ADMIN_PASSWORD` | random, printed at start | Admin sign-in |
-| `ROOM_PASSPHRASE` | none | Students must enter it to sign in. Without it, anyone with the link can sign in as a student and start stories |
+| `ROOM_PASSPHRASE` | none | Fills the room passphrase until the admin saves one in Settings → Room. Students must enter it to sign in. Without one, anyone with the link can sign in as a student and start stories |
 | `GEMINI_API_KEY` | none | Fills Sensei's Gemini key when Settings has none. Also used for stories when no other story key is set. `GOOGLE_API_KEY` works too |
 | `DISCORD_TOKEN` | none | Fills the bot token when Settings has none |
 | `FISH_API_KEY` | none | Fills the Fish Audio key when Settings has none |
@@ -150,7 +150,7 @@ Sensei's settings, keys, prompt, voices, and topics live in the dashboard's Sett
 | `JUDGE` | on | `off` skips the story review call for each line. On the Gemini free tier, which allows 5 requests a minute per model, this halves the calls |
 | `GRAMMAR_CACHE_DIR` | `data/grammar` | Where grammar-mode exercises are cached |
 
-Every story and every lesson costs model calls on your keys, so set `ROOM_PASSPHRASE` before putting the app on a public address.
+Every story and every lesson costs model calls on your keys, so set a room passphrase in Settings → Room, or `ROOM_PASSPHRASE`, before putting the app on a public address.
 
 ## How it works
 

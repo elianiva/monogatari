@@ -28,20 +28,19 @@ var templateFS embed.FS
 var staticFS embed.FS
 
 type Server struct {
-	store      *store.Store
-	engine     *tutor.Engine
-	story      *game.Room
-	password   string
-	passphrase string // students must enter it to sign in, when set
-	secret     []byte
-	tmpl       *template.Template
+	store    *store.Store
+	engine   *tutor.Engine
+	story    *game.Room
+	password string
+	secret   []byte
+	tmpl     *template.Template
 
 	failMu sync.Mutex
 	fails  map[string][]time.Time // failed sign-ins by client address
 }
 
-// New builds the dashboard. A non-empty passphrase is asked of students when they sign in.
-func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword, passphrase string) (*Server, error) {
+// New builds the dashboard.
+func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword string) (*Server, error) {
 	secret, err := sessionSecret(st)
 	if err != nil {
 		return nil, err
@@ -72,7 +71,7 @@ func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword, pa
 	if err != nil {
 		return nil, err
 	}
-	return &Server{store: st, engine: eng, story: story, password: adminPassword, passphrase: passphrase, secret: secret, tmpl: tmpl, fails: map[string][]time.Time{}}, nil
+	return &Server{store: st, engine: eng, story: story, password: adminPassword, secret: secret, tmpl: tmpl, fails: map[string][]time.Time{}}, nil
 }
 
 // staticVersion hashes the embedded static files.

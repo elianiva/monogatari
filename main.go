@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -46,6 +47,15 @@ func run() error {
 		}
 	}
 
+	// ROOM_PASSPHRASE fills the setting until the admin saves one, even an empty one, in the dashboard.
+	if v := os.Getenv("ROOM_PASSPHRASE"); v != "" {
+		if _, err := st.Get("room_passphrase"); errors.Is(err, sql.ErrNoRows) {
+			if err := st.Set(map[string]string{"room_passphrase": v}); err != nil {
+				return fmt.Errorf("save ROOM_PASSPHRASE: %w", err)
+			}
+		}
+	}
+
 	logLevel := slog.LevelInfo
 	if strings.EqualFold(os.Getenv("SENSEI_LOG"), "debug") {
 		logLevel = slog.LevelDebug
@@ -73,12 +83,11 @@ func run() error {
 		password = hex.EncodeToString(b)
 		slog.Warn("ADMIN_PASSWORD is not set; using a one-time password", "password", password)
 	}
-	passphrase := os.Getenv("ROOM_PASSPHRASE")
-	if passphrase == "" {
-		slog.Warn("ROOM_PASSPHRASE is not set: anyone with the link can sign in as a student")
+	if set, err := st.Settings(); err == nil && set.Passphrase == "" {
+		slog.Warn("no room passphrase: anyone with the link can sign in as a student")
 	}
 
-	srv, err := web.New(st, eng, story, password, passphrase)
+	srv, err := web.New(st, eng, story, password)
 	if err != nil {
 		return fmt.Errorf("load templates: %w", err)
 	}

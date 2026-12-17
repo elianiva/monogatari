@@ -163,7 +163,8 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	s.render(w, "login", Viewer{}, s.passphrase != "")
+	set, err := s.store.Settings()
+	s.render(w, "login", Viewer{}, err != nil || set.Passphrase != "")
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +206,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			fail("Enter your name.")
 			return
 		}
-		if s.passphrase != "" && subtle.ConstantTimeCompare([]byte(in.Pass), []byte(s.passphrase)) != 1 {
+		set, err := s.store.Settings()
+		if err != nil {
+			fail(err.Error())
+			return
+		}
+		if set.Passphrase != "" && subtle.ConstantTimeCompare([]byte(in.Pass), []byte(set.Passphrase)) != 1 {
 			wrong = true
 			fail("Wrong passphrase.")
 			return

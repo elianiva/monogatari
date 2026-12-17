@@ -119,8 +119,17 @@
       </div>
     </details>
 
+    <details class="step c2">
+      <summary><span class="step-num">5</span><span class="step-title">Room</span><span class="chip {{if .Passphrase}}ok{{else}}todo{{end}}">{{if .Passphrase}}Locked{{else}}Open{{end}}</span></summary>
+      <div class="step-body">
+        <label class="field"><span>Passphrase for students</span>
+          <input data-bind="passphrase" placeholder="None: anyone with the link can join" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+    </details>
+
     <details class="step c4">
-      <summary><span class="step-num">5</span><span class="step-title">Advanced</span></summary>
+      <summary><span class="step-num">6</span><span class="step-title">Advanced</span></summary>
       <div class="step-body">
         <h3 class="group">Sampling</h3>
         <div class="row three">

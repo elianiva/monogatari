@@ -132,6 +132,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, v Viewer) 
 			"discordToken": "", "geminiKey": "", "fishKey": "", "guildId": set.GuildID, "channelId": set.ChannelID,
 			"model": set.Model, "voice": set.Voice, "thinking": set.Thinking, "prompt": set.Prompt,
 			"turnSeconds": set.TurnSeconds, "silenceMs": set.SilenceMs, "live": set.Live, "focus": set.Focus, "topics": set.Topics,
+			"passphrase": set.Passphrase,
 		}),
 	}
 	s.render(w, "settings", v, d)
@@ -153,6 +154,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, v Viewer) 
 		Live         store.Live `json:"live"`
 		Focus        string     `json:"focus"`
 		Topics       string     `json:"topics"`
+		Passphrase   string     `json:"passphrase"`
 	}
 	if err := datastar.ReadSignals(r, &in); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -171,6 +173,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, v Viewer) 
 		"model": in.Model, "voice": in.Voice, "thinking": in.Thinking, "prompt": in.Prompt,
 		"turn_seconds": strconv.Itoa(turn), "silence_ms": strconv.Itoa(silence),
 		"live": toJSON(in.Live), "focus": in.Focus, "topics": in.Topics,
+		"room_passphrase": in.Passphrase,
 	})
 	if err != nil {
 		s.toast(sse, err.Error(), true)
