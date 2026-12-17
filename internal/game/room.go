@@ -14,10 +14,10 @@ import (
 	"time"
 )
 
-const (
-	maxPlayers = 6
-	grace      = 8 * time.Second
-)
+const maxPlayers = 6
+
+// grace is how long a game waits for a player who went offline before it plays for them.
+var grace = 8 * time.Second
 
 // Player.Token is private to its owner's browser. Player.ID is the public handle used in pages.
 type Player struct {
@@ -238,6 +238,8 @@ func (r *Room) disconnect(token string, ch chan struct{}) {
 				time.AfterFunc(10*time.Second, func() { r.dropIfGone(token) })
 			case "playing":
 				r.scheduleAuto(grace)
+			case "generating", "briefing":
+				time.AfterFunc(grace, r.abandonIfEmpty)
 			}
 			r.checkStart()
 		}
@@ -382,10 +384,23 @@ func (r *Room) Leave(token string) {
 		p.Left = true
 		if r.Phase == "playing" {
 			r.scheduleAuto(2 * time.Second)
+		} else {
+			time.AfterFunc(grace, r.abandonIfEmpty)
 		}
 		r.checkStart()
 	}
 	r.notify()
+}
+
+// abandonIfEmpty returns a game that has not started yet to the lobby when no player is
+// connected, so the room is free for the next group.
+func (r *Room) abandonIfEmpty() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, c := r.readyCount(); c == 0 && (r.Phase == "generating" || r.Phase == "briefing") {
+		r.toLobby("Everyone left before the game started.")
+		r.notify()
+	}
 }
 
 // toLobby stops any running game and returns everyone still connected to a fresh lobby.
@@ -561,8 +576,7 @@ func (r *Room) generate(ps []PlayerInfo, gen int) {
 	if err != nil {
 		r.logf("plan failed: %v", err)
 		cancel()
-		r.Phase, r.Err = "lobby", "Story generation failed: "+err.Error()
-		r.clearReady()
+		r.toLobby("Story generation failed: " + err.Error())
 		r.notify()
 		return
 	}
@@ -618,13 +632,17 @@ func (r *Room) enterTurn(i int) {
 	r.scheduleAuto(1500 * time.Millisecond)
 }
 
-// scheduleAuto fills in the turn for a disconnected active player after d.
+// scheduleAuto plays the turn of a disconnected active player after d: it fills in the
+// answers, or ends the turn when they had answered before they went.
 func (r *Room) scheduleAuto(d time.Duration) {
+	if r.Step == "result" && r.Auto && r.autoT != nil {
+		return // autoNext's timer already moves this auto-played turn on
+	}
 	if r.autoT != nil {
 		r.autoT.Stop()
 		r.autoT = nil
 	}
-	if r.Phase != "playing" || r.Step == "result" {
+	if r.Phase != "playing" {
 		return
 	}
 	if p := r.active(); p == nil || r.on(p) {
@@ -634,10 +652,15 @@ func (r *Room) scheduleAuto(d time.Duration) {
 	r.autoT = time.AfterFunc(d, func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if r.Phase != "playing" || r.Turn != turn || r.Step == "result" {
+		if r.Phase != "playing" || r.Turn != turn {
 			return
 		}
 		if p := r.active(); p == nil || r.on(p) {
+			return
+		}
+		if r.Step == "result" {
+			r.enterTurn(turn + 1)
+			r.notify()
 			return
 		}
 		if r.Lines[turn].Status != "ready" {
@@ -1069,8 +1092,7 @@ func (r *Room) generateGrammar(g *Grammar, levels []string, n, gen int) {
 	}
 	if ok == 0 {
 		r.logf("questions failed: %v", last)
-		r.Phase, r.Err, r.Lines = "lobby", "Question generation failed: "+fmt.Sprint(last), nil
-		r.clearReady()
+		r.toLobby("Question generation failed: " + fmt.Sprint(last))
 		r.notify()
 		return
 	}

@@ -2,6 +2,9 @@ package game
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -317,6 +320,100 @@ func TestJoinJa(t *testing.T) {
 		if got := joinJa(in); got != want {
 			t.Errorf("joinJa(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// shortGrace makes the room wait 20 ms, not 8 s, for a player who went offline.
+func shortGrace(t *testing.T) {
+	old := grace
+	grace = 20 * time.Millisecond
+	t.Cleanup(func() { grace = old })
+}
+
+// waitFor waits for cond, checked with the room locked.
+func waitFor(t *testing.T, r *Room, what string, cond func() bool) {
+	t.Helper()
+	for range 600 {
+		r.mu.Lock()
+		ok := cond()
+		r.mu.Unlock()
+		if ok {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal(what)
+}
+
+// soloRoom has one connected player start a solo story game with the writer c configures.
+func soloRoom(t *testing.T, c Config) (*Room, string) {
+	t.Helper()
+	r := New(c)
+	tok := strings.Repeat("a", 20)
+	r.Join(tok, "A")
+	r.connect(tok, make(chan struct{}, 1))
+	r.SetSolo(tok, true)
+	r.ToggleReady(tok)
+	return r, tok
+}
+
+// The specs in spec/story_room.spock found these cases: each one left a
+// departed player's turn, or the whole room, waiting forever.
+
+func TestTurnEndsWhenPlayerGoesAfterAnswering(t *testing.T) {
+	shortGrace(t)
+	r, toks := playingRoom(1)
+	r.Begin(toks[0])
+	for c := range r.Lines[0].Data.Chunks {
+		r.Place(toks[0], c)
+	}
+	r.Confirm(toks[0])
+	r.ReadDone(toks[0])
+	r.Answer(toks[0], 0)
+	r.disconnect(toks[0], nil)
+	waitFor(t, r, "the turn of a player who went after answering never ended", func() bool { return r.Turn > 0 || r.Phase == "finished" })
+}
+
+func TestAutoPlayedTurnMovesOnAfterAReconnect(t *testing.T) {
+	r, toks := playingRoom(2)
+	delete(r.streams, toks[0])
+	r.Skip(toks[1]) // turn 0 is auto-played and shows its answer
+	if r.Step != "result" || !r.Auto {
+		t.Fatalf("step %s auto %v", r.Step, r.Auto)
+	}
+	// The other player refreshes the page: the old stream closes, then a new one opens.
+	r.disconnect(toks[1], nil)
+	r.connect(toks[1], make(chan struct{}, 1))
+	r.mu.Lock()
+	armed := r.autoT != nil
+	r.mu.Unlock()
+	if !armed {
+		t.Fatal("a reconnect stopped the timer that moves the auto-played turn on")
+	}
+}
+
+func TestRoomReturnsToLobbyWhenEveryoneLeavesBeforePlay(t *testing.T) {
+	shortGrace(t)
+	r, tok := soloRoom(t, Config{})
+	waitFor(t, r, "no briefing", func() bool { return r.Phase == "briefing" })
+	r.Leave(tok)
+	waitFor(t, r, "the room stayed in the briefing with nobody in it", func() bool { return r.Phase == "lobby" })
+	r.Join(strings.Repeat("b", 20), "B")
+	if len(r.Players) != 1 {
+		t.Fatalf("players %d after a new join", len(r.Players))
+	}
+}
+
+func TestFailedStoryDropsPlayersWhoWent(t *testing.T) {
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"not json"}}]}`)
+	}))
+	defer bad.Close()
+	r, tok := soloRoom(t, Config{AuthToken: "t", BaseURL: bad.URL})
+	r.Leave(tok)
+	waitFor(t, r, "generation never failed", func() bool { return r.Phase == "lobby" })
+	if len(r.Players) != 0 || r.Err == "" {
+		t.Fatalf("players %d err %q: a player who left keeps a seat no one can see", len(r.Players), r.Err)
 	}
 }
 
