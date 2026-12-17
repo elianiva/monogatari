@@ -183,6 +183,8 @@ CI (`.github/workflows/ci.yml`) runs the same checks as parallel jobs. Run `make
 
 The tests cover the game's turn flow, auto-play and scoring, ready votes, host powers, the game cap, page privacy, and line checks. They also cover Sensei's turn rotation, answer endings, coaching notes, and audio stretching, the sign-in passphrase and failure limit, and the database upgrades that run when the server starts. Prompt quality and real Discord calls are not covered: play a game and read its log (**Show log** on the loading screen), or run a lesson and read the Logs page.
 
+`spec/` holds [Spock](https://spock.leostera.dev) models of the story room, Sensei's lesson, turn rotation, and topic rounds, and the sign-in limit. Run `spock spec/` after changing one of them. Each `old_*` model keeps a fixed bug as an expected failure. CI does not run them yet.
+
 ## Deployment notes
 
 - Run one instance and keep the process running. Restarting it drops the bot from the call and ends any story game.
