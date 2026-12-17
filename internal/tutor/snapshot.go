@@ -80,7 +80,7 @@ func (e *Engine) Snapshot() Snapshot {
 	parts := e.inChannel()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	snap := Snapshot{Status: e.status, Error: e.err, Channel: e.channel, Lesson: e.lesson, Wrapping: e.wrapping, Paused: e.paused, LessonUSD: e.lessonUSD, BotUSD: e.botUSD}
+	snap := Snapshot{Status: e.status, Error: e.err, Problem: e.problem, Channel: e.channel, Lesson: e.lesson, Wrapping: e.wrapping, Paused: e.paused, LessonUSD: e.lessonUSD, BotUSD: e.botUSD}
 	if e.player != nil {
 		snap.TutorSpeaking = e.player.Busy()
 	}
@@ -99,4 +99,23 @@ func (e *Engine) Snapshot() Snapshot {
 	snap.Transcript = append([]Line(nil), e.transcript...)
 	snap.Topic = e.topic
 	return snap
+}
+
+// setProblem shows a failure in the Room until Sensei speaks again, and logs it.
+func (e *Engine) setProblem(msg string, err error) {
+	if err != nil {
+		e.logger.Error(msg, "err", err)
+		if d := err.Error(); d != "" {
+			if r := []rune(d); len(r) > 160 {
+				d = string(r[:160]) + "…"
+			}
+			msg += " (" + d + ")"
+		}
+	} else {
+		e.logger.Warn(msg)
+	}
+	e.mu.Lock()
+	e.problem = msg
+	e.mu.Unlock()
+	e.Notify()
 }

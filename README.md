@@ -71,7 +71,7 @@ Fish Audio streams audio in about 0.4 s and has no daily request limit. Gemini F
 1. The app picks the next student. Everyone gets one turn per round in a shuffled order, the student who has spoken least goes first, and a student who could not answer comes back after one other turn. The next student is chosen in advance.
 2. Sensei asks that student a question by name.
 3. When Sensei stops talking, the bot forwards only that student's audio, after a `[Name]` label. Everyone else's audio is dropped.
-4. The answer ends after the configured silence, when the student presses Done, when the answer time limit runs out with no speech, or when an admin skips the turn.
+4. The answer ends after the configured silence, when the student presses Done, when the answer time limit runs out with no speech, or when an admin skips the turn. A student who pauses and keeps talking gets the turn back, but only until Sensei starts thinking about the answer.
 5. Sensei reacts. It asks one or two follow-ups on the same student's turn, then moves the turn to the next student in the same reply.
 
 In the hybrid, the `[Name]` label also names the next student, their level, goals, and recent results, and whether the round ends with a new topic. Hydrogen can then react to one student and ask the next in one model call. The app turns its `NEXT:` line into the same `next_turn` call that Gemini Live makes, so both engines share the turn rules: the app refuses a turn change before the student has answered, and keeps the floor when Sensei's reply ends on a question to the student who just spoke.
@@ -80,7 +80,7 @@ The group talks about one topic per round. When everyone has had a turn on it, t
 
 ### Running a lesson
 
-The admin presses **Start bot** in the Room, and the bot joins the voice channel without speaking. **Begin lesson** starts the lesson and Sensei greets the group. During a lesson the admin can pause and resume, skip a turn, wrap up, or end the lesson and keep the bot in the call.
+The admin presses **Start bot** in the Room, and the bot joins the voice channel without speaking. **Begin lesson** starts the lesson and Sensei greets the group. During a lesson the admin can pause and resume, skip a turn, wrap up, or end the lesson and keep the bot in the call. When Sensei cannot answer, for example because a reply failed twice, came back empty, or its voice failed, the Room shows why until Sensei speaks again.
 
 Tap a seat to open its menu. The admin can give that student the turn or skip it. Anyone can make their own seat sit out or join again, and the admin can do it for any seat. Sit-outs reset between lessons, and a person who joins the call during a lesson starts sitting out.
 

@@ -223,7 +223,7 @@ func (e *Engine) geminiLoop(ctx context.Context, s store.Settings) {
 			}, func(stage string) {
 				e.stage.Store(stage)
 				e.Notify()
-			})
+			}, e.setProblem)
 		} else {
 			e.logger.Info("connecting to Gemini", "model", model, "api", "v1beta", "resume", handle != "")
 			sess, err = client.Live.Connect(ctx, s.Model, e.liveConfig(s, handle))
@@ -282,7 +282,7 @@ func (e *Engine) receive(ctx context.Context, sess liveSession, handle string, u
 		msg, err := sess.Receive()
 		if err != nil {
 			if ctx.Err() == nil {
-				e.logger.Warn("gemini connection ended", "err", err)
+				e.setProblem("Sensei lost the connection to Gemini and is reconnecting.", err)
 			}
 			return handle
 		}
@@ -423,6 +423,9 @@ func (e *Engine) handleContent(sc *genai.LiveServerContent) {
 
 func (e *Engine) appendTranscript(who, text string, done bool) {
 	e.mu.Lock()
+	if who == "Sensei" {
+		e.problem = "" // Sensei is answering again
+	}
 	n := len(e.transcript)
 	if n > 0 && e.transcript[n-1].Who == who && !e.transcript[n-1].Done {
 		e.transcript[n-1].Text += text
@@ -445,7 +448,7 @@ func (e *Engine) send(fn func(liveSession) error) {
 		return
 	}
 	if err := fn(e.session); err != nil {
-		e.logger.Warn("gemini send failed", "err", err)
+		go e.setProblem("Sensei did not get the last message.", err) // the caller may hold e.mu
 	}
 }
 

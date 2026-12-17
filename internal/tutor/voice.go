@@ -46,8 +46,12 @@ func (e *Engine) ReceiveOpusFrame(userID snowflake.ID, packet *voice.Packet) err
 	}
 	t := e.turn
 	resumed := false
-	// Only during a lesson: in the closing recap no turn opens again.
-	if t == nil && e.lesson && e.ended != nil && e.ended.UserID == userID && now.Sub(e.endedAt) < resumeWindow && e.loudRun[userID] >= resumeFrames {
+	// Only during a lesson: in the closing recap no turn opens again. Once
+	// Sensei is thinking or answering, the turn stays closed: taking it back
+	// would throw away that reply, and a student who keeps talking could stop
+	// every reply and never let the turn end.
+	thinking, _ := e.stage.Load().(string)
+	if t == nil && e.lesson && !e.replying && thinking == "" && (e.player == nil || !e.player.Busy()) && e.ended != nil && e.ended.UserID == userID && now.Sub(e.endedAt) < resumeWindow && e.loudRun[userID] >= resumeFrames {
 		// The answer was cut off by a thinking pause. Give the turn back; the
 		// new activityStart interrupts the reply Sensei had begun.
 		f := e.ended

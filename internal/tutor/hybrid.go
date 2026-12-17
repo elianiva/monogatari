@@ -2,6 +2,7 @@ package tutor
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -46,7 +47,8 @@ type hybridSession struct {
 	fish    *fishVoice // speaks with Fish Audio instead of Gemini TTS when set
 	logger  *slog.Logger
 	onUsage func(model string, u *genai.UsageMetadata)
-	onStage func(stage string) // reports each change of stage
+	onStage func(stage string)          // reports each change of stage
+	problem func(msg string, err error) // reports a failure the Room should show
 	ctx     context.Context
 	cancel  context.CancelFunc
 	out     chan *genai.LiveServerMessage
@@ -76,11 +78,11 @@ const (
 )
 
 func newHybridSession(ctx context.Context, client *genai.Client, cfg *genai.GenerateContentConfig, speech *genai.SpeechConfig, fish *fishVoice,
-	logger *slog.Logger, onUsage func(string, *genai.UsageMetadata), onStage func(string),
+	logger *slog.Logger, onUsage func(string, *genai.UsageMetadata), onStage func(string), problem func(string, error),
 ) *hybridSession {
 	ctx, cancel := context.WithCancel(ctx)
 	return &hybridSession{
-		client: client, cfg: cfg, speech: speech, fish: fish, logger: logger, onUsage: onUsage, onStage: onStage,
+		client: client, cfg: cfg, speech: speech, fish: fish, logger: logger, onUsage: onUsage, onStage: onStage, problem: problem,
 		ctx: ctx, cancel: cancel, out: make(chan *genai.LiveServerMessage, 256), fakeIDs: map[string]bool{}, textIDs: map[string]bool{},
 	}
 }
@@ -292,44 +294,39 @@ func (h *hybridSession) replyLocked() {
 
 func (h *hybridSession) reply(ctx context.Context, id int, contents []*genai.Content, cfg *genai.GenerateContentConfig, sent map[*genai.Part]bool, clip bool) {
 	start := time.Now()
-	model := &genai.Content{Role: genai.RoleModel}
-	var calls []*genai.FunctionCall
-	var usage *genai.GenerateContentResponseUsageMetadata
-	var text strings.Builder // everything the model wrote, outside its thoughts
-	var err error
-	for resp, e := range h.client.Models.GenerateContentStream(ctx, hybridModel, contents, cfg) {
-		if e != nil {
-			err = e
-			break
+	var model *genai.Content
+	var calls, control []*genai.FunctionCall
+	var heard, speech string
+	// A failed or empty reply is tried once more, so one bad response does not
+	// leave the group waiting in silence. A second failure goes to the Room.
+	for try := 1; ; try++ {
+		var text, finish string
+		var err error
+		model, calls, text, finish, err = h.generate(ctx, contents, cfg)
+		if ctx.Err() != nil {
+			return
 		}
-		if resp.UsageMetadata != nil {
-			usage = resp.UsageMetadata
-		}
-		if len(resp.Candidates) == 0 || resp.Candidates[0].Content == nil {
-			continue
-		}
-		for _, p := range resp.Candidates[0].Content.Parts {
-			addPart(model, p)
-			switch {
-			case p.FunctionCall != nil:
-				calls = append(calls, p.FunctionCall)
-			case p.Text != "" && !p.Thought:
-				text.WriteString(p.Text)
+		if err == nil {
+			heard, speech = splitHeard(text)
+			speech, control = splitControl(speech)
+			calls = append(calls, control...)
+			if speech != "" || len(calls) > 0 {
+				break
 			}
+			err = fmt.Errorf("empty reply, finish reason %s", cmp.Or(finish, "unknown"))
+		}
+		if try == 2 {
+			h.problem("Sensei could not answer. Ask again, or skip the turn.", err)
+			h.finish(id)
+			return
+		}
+		h.logger.Warn("hybrid: reply failed, trying again", "err", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
 		}
 	}
-	if ctx.Err() != nil {
-		return
-	}
-	if err != nil {
-		h.logger.Error("hybrid: reply failed", "err", err)
-		h.finish(id)
-		return
-	}
-	h.onUsage(hybridModel, liveUsage(usage))
-	heard, speech := splitHeard(text.String())
-	speech, control := splitControl(speech)
-	calls = append(calls, control...)
 	if !clip {
 		heard = "" // no audio in this request: a HEARD line would be made up
 	}
@@ -386,6 +383,44 @@ func (h *hybridSession) reply(ctx context.Context, id int, contents []*genai.Con
 	h.finish(id)
 }
 
+// generate makes one Hydrogen request. It returns the reply for the history,
+// its function calls, the text outside its thoughts, and the finish reason.
+func (h *hybridSession) generate(ctx context.Context, contents []*genai.Content, cfg *genai.GenerateContentConfig) (*genai.Content, []*genai.FunctionCall, string, string, error) {
+	model := &genai.Content{Role: genai.RoleModel}
+	var calls []*genai.FunctionCall
+	var usage *genai.GenerateContentResponseUsageMetadata
+	var text strings.Builder
+	finish := ""
+	for resp, err := range h.client.Models.GenerateContentStream(ctx, hybridModel, contents, cfg) {
+		if err != nil {
+			return nil, nil, "", "", err
+		}
+		if resp.UsageMetadata != nil {
+			usage = resp.UsageMetadata
+		}
+		if len(resp.Candidates) == 0 {
+			continue
+		}
+		if c := resp.Candidates[0]; c.FinishReason != "" {
+			finish = string(c.FinishReason)
+		}
+		if resp.Candidates[0].Content == nil {
+			continue
+		}
+		for _, p := range resp.Candidates[0].Content.Parts {
+			addPart(model, p)
+			switch {
+			case p.FunctionCall != nil:
+				calls = append(calls, p.FunctionCall)
+			case p.Text != "" && !p.Thought:
+				text.WriteString(p.Text)
+			}
+		}
+	}
+	h.onUsage(hybridModel, liveUsage(usage))
+	return model, calls, text.String(), finish, nil
+}
+
 // addPart adds a streamed part to the reply for the history. Streamed text
 // arrives in pieces, and a thought signature can come alone in a part with no
 // content, which the API rejects when it is sent back.
@@ -417,7 +452,7 @@ func (h *hybridSession) speak(ctx context.Context, id int, text string, start ti
 			return
 		}
 		if sent || try == 3 || !strings.Contains(err.Error(), "429") {
-			h.logger.Error("hybrid: speech failed", "err", err, "try", try)
+			h.problem("Sensei's voice failed, so the reply is only in the transcript.", err)
 			return
 		}
 		h.logger.Warn("hybrid: speech rate-limited, retrying", "try", try)

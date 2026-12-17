@@ -210,7 +210,7 @@ func (e *Engine) Begin() error {
 		return errors.New("Nobody is playing. Add someone to the lesson first.")
 	}
 	e.resetLessonLocked()
-	e.transcript, e.lesson, e.paused = nil, true, false
+	e.transcript, e.lesson, e.paused, e.problem = nil, true, false, ""
 	e.lessonAt, e.lessonUSD = time.Now(), 0
 	e.lessonWho = map[snowflake.ID]store.LessonStudent{}
 	for _, p := range players {

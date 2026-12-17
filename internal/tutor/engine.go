@@ -92,7 +92,8 @@ type Line struct {
 type Snapshot struct {
 	Status        Status
 	Error         string
-	Lesson        bool // a lesson is running
+	Problem       string // the latest failure during the lesson, such as a reply that failed; Sensei's next words clear it
+	Lesson        bool   // a lesson is running
 	Paused        bool
 	LessonUSD     float64
 	BotUSD        float64
@@ -150,6 +151,7 @@ type Engine struct {
 	mu         sync.Mutex
 	status     Status
 	err        string
+	problem    string // see Snapshot.Problem
 	cancel     context.CancelFunc
 	done       chan struct{}
 	client     *bot.Client

@@ -123,6 +123,46 @@ func TestPauseThenKeepTalkingResumesTurn(t *testing.T) {
 	}
 }
 
+// Once Sensei is thinking about an answer or replying to it, the student can
+// no longer take the turn back: that would throw the reply away, and a student
+// who keeps talking would stop every reply and never let the turn end.
+func TestNoTakeBackWhileSenseiAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(e *Engine)
+	}{
+		{"thinking", func(e *Engine) { e.stage.Store(StageThinking) }},
+		{"making its voice", func(e *Engine) { e.stage.Store(StageVoice) }},
+		{"replying", func(e *Engine) { e.mu.Lock(); e.replying = true; e.mu.Unlock() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newTurnRig(t)
+			r.openTurn()
+			r.frames(1, 20)
+			r.pause()
+			tc.set(r.e)
+			r.frames(1, resumeFrames*2)
+			if r.holder() != 0 {
+				t.Fatal("the student took the turn back while Sensei was answering")
+			}
+		})
+	}
+}
+
+// A failure stays in the Room until Sensei speaks again.
+func TestProblemClearsWhenSenseiSpeaks(t *testing.T) {
+	r := newTurnRig(t)
+	r.e.setProblem("Sensei could not answer.", nil)
+	r.e.appendTranscript("Dicha", "はい", true)
+	if r.e.Snapshot().Problem == "" {
+		t.Fatal("a student's words cleared the problem")
+	}
+	r.e.appendTranscript("Sensei", "いいですね。", true)
+	if p := r.e.Snapshot().Problem; p != "" {
+		t.Fatalf("Sensei spoke but the problem stayed: %q", p)
+	}
+}
+
 func TestResumeWindowCloses(t *testing.T) {
 	r := newTurnRig(t)
 	r.openTurn()

@@ -60,6 +60,7 @@
   </header>
 
   {{if .Snap.Error}}<div class="alert">{{.Snap.Error}}</div>{{end}}
+  {{if .Snap.Problem}}<div class="alert" role="alert">{{.Snap.Problem}}</div>{{end}}
   {{if and .Viewer.Admin (ne .Snap.Status "offline")}}<span class="meter" title="This lesson · since the bot joined"><b>{{usd .Snap.LessonUSD}}</b>{{usd .Snap.BotUSD}}</span>{{end}}
 
   <div class="stage">
