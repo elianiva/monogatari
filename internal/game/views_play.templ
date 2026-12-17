@@ -96,7 +96,7 @@ templ PlayView(v V) {
 		</section>
 	}
 	if v.isHost() && !mine {
-		<button class="link" data-on:click="@post('/skip')">Skip this turn</button>
+		<button class="link" data-on:click="@post('/story/skip')">Skip this turn</button>
 	}
 }
 
@@ -109,7 +109,7 @@ templ Panel(v V, mine bool) {
 		@ExPanel(v, mine)
 	} else if r.Step == "scene" {
 		if mine {
-			<button class="btn green" data-on:click="@post('/begin')">Start</button>
+			<button class="btn green" data-on:click="@post('/story/begin')">Start</button>
 		} else {
 			<p class="muted center">{ pl.Name + " is getting ready…" }</p>
 		}
@@ -120,7 +120,7 @@ templ Panel(v V, mine bool) {
 			}
 			for _, c := range r.Placed {
 				if mine {
-					@Tile(c, d.Chunks[c], tileCls(r.Wrong[c]), fmt.Sprintf("/unplace?c=%d", c))
+					@Tile(c, d.Chunks[c], tileCls(r.Wrong[c]), fmt.Sprintf("/story/unplace?c=%d", c))
 				} else {
 					@Tile(c, d.Chunks[c], tileCls(r.Wrong[c]), "")
 				}
@@ -131,7 +131,7 @@ templ Panel(v V, mine bool) {
 				if containsInt(r.Placed, c) {
 					<div class="ghost-tile" id={ fmt.Sprintf("g%d", c) }></div>
 				} else if mine {
-					@Tile(c, d.Chunks[c], "", fmt.Sprintf("/place?c=%d", c))
+					@Tile(c, d.Chunks[c], "", fmt.Sprintf("/story/place?c=%d", c))
 				} else {
 					@Tile(c, d.Chunks[c], "", "")
 				}
@@ -141,12 +141,12 @@ templ Panel(v V, mine bool) {
 			<p class="err center" role="status">Not quite. Check the red words.</p>
 		}
 		if mine {
-			<button class="btn green" disabled?={ len(r.Placed) != len(d.Chunks) } data-on:click="@post('/confirm')">Check</button>
+			<button class="btn green" disabled?={ len(r.Placed) != len(d.Chunks) } data-on:click="@post('/story/confirm')">Check</button>
 		}
 	} else if r.Step == "reading" {
 		if mine {
 			<div class="say">🎤 Read it aloud</div>
-			<button class="btn green" data-on:click="@post('/readdone')">Done</button>
+			<button class="btn green" data-on:click="@post('/story/readdone')">Done</button>
 		} else {
 			<div class="say">{ "🎧 " + pl.Name + " is reading" }</div>
 		}
@@ -155,7 +155,7 @@ templ Panel(v V, mine bool) {
 		<div class="opts">
 			for i, o := range d.Quiz.Options {
 				if r.Step == "quiz" && mine {
-					<button class="opt" id={ fmt.Sprintf("o%d", i) } data-on:click={ fmt.Sprintf("@post('/answer?o=%d')", i) }><span class="key">{ strconv.Itoa(i + 1) }</span>{ o }</button>
+					<button class="opt" id={ fmt.Sprintf("o%d", i) } data-on:click={ fmt.Sprintf("@post('/story/answer?o=%d')", i) }><span class="key">{ strconv.Itoa(i + 1) }</span>{ o }</button>
 				} else {
 					<div class={ "opt", optCls(r.Step, i, d.Quiz.Answer, r.Pick) } id={ fmt.Sprintf("o%d", i) }><span class="key">{ strconv.Itoa(i + 1) }</span>{ o }</div>
 				}
@@ -196,7 +196,7 @@ templ ResultSheet(v V, mine bool) {
 				</div>
 			</div>
 			if mine {
-				<button class={ "btn", templ.KV("green", good), templ.KV("red", !good) } data-on:click="@post('/next')">Continue</button>
+				<button class={ "btn", templ.KV("green", good), templ.KV("red", !good) } data-on:click="@post('/story/next')">Continue</button>
 			}
 		</div>
 	</div>
@@ -210,7 +210,7 @@ templ ExPanel(v V, mine bool) {
 		<div class="opts">
 			for i, o := range ex.Options {
 				if r.Step == "quiz" && mine {
-					<button class="opt" lang="ja" id={ fmt.Sprintf("o%d", i) } data-on:click={ fmt.Sprintf("@post('/answer?o=%d')", i) }><span class="key">{ strconv.Itoa(i + 1) }</span>@Notation(o)</button>
+					<button class="opt" lang="ja" id={ fmt.Sprintf("o%d", i) } data-on:click={ fmt.Sprintf("@post('/story/answer?o=%d')", i) }><span class="key">{ strconv.Itoa(i + 1) }</span>@Notation(o)</button>
 				} else {
 					<div class={ "opt", optCls(r.Step, i, ex.Answer, r.Pick) } lang="ja" id={ fmt.Sprintf("o%d", i) }><span class="key">{ strconv.Itoa(i + 1) }</span>@Notation(o)</div>
 				}
@@ -219,8 +219,8 @@ templ ExPanel(v V, mine bool) {
 	} else if r.Step == "write" {
 		if mine {
 			<div id={ fmt.Sprintf("w-%d", r.Turn) } data-init="$_text=''" class="writebox">
-				<input class="input" lang="ja" data-bind:_text placeholder="Finish the sentence" maxlength="120" autocomplete="off" aria-label="Your sentence" data-on:keydown.enter="$_text && @post('/write',{filterSignals:{include:/^(pid|_text)$/,exclude:/(?!)/}})"/>
-				<button class="btn green" data-on:click="$_text && @post('/write',{filterSignals:{include:/^(pid|_text)$/,exclude:/(?!)/}})">Check</button>
+				<input class="input" lang="ja" data-bind:_text placeholder="Finish the sentence" maxlength="120" autocomplete="off" aria-label="Your sentence" data-on:keydown.enter="$_text && @post('/story/write',{filterSignals:{include:/^_text$/,exclude:/(?!)/}})"/>
+				<button class="btn green" data-on:click="$_text && @post('/story/write',{filterSignals:{include:/^_text$/,exclude:/(?!)/}})">Check</button>
 			</div>
 		} else {
 			<p class="muted center">{ pl.Name + " is writing…" }</p>
@@ -277,12 +277,12 @@ templ GResultSheet(v V, mine bool) {
 				</div>
 			</div>
 			if !r.Reports[ex.ID] && !r.Auto {
-				<button class="link" data-on:click="@post('/report')">Report this question</button>
+				<button class="link" data-on:click="@post('/story/report')">Report this question</button>
 			} else if r.Reports[ex.ID] {
 				<p class="muted center">Reported. It will not be asked again.</p>
 			}
 			if mine {
-				<button class={ "btn", templ.KV("green", good), templ.KV("red", !good) } data-on:click="@post('/next')">Continue</button>
+				<button class={ "btn", templ.KV("green", good), templ.KV("red", !good) } data-on:click="@post('/story/next')">Continue</button>
 			}
 		</div>
 	</div>

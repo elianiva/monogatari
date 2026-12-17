@@ -68,10 +68,13 @@ type hybridSession struct {
 }
 
 func newHybridSession(ctx context.Context, client *genai.Client, cfg *genai.GenerateContentConfig, speech *genai.SpeechConfig, fish *fishVoice,
-	logger *slog.Logger, onUsage func(string, *genai.UsageMetadata)) *hybridSession {
+	logger *slog.Logger, onUsage func(string, *genai.UsageMetadata),
+) *hybridSession {
 	ctx, cancel := context.WithCancel(ctx)
-	return &hybridSession{client: client, cfg: cfg, speech: speech, fish: fish, logger: logger, onUsage: onUsage,
-		ctx: ctx, cancel: cancel, out: make(chan *genai.LiveServerMessage, 256), fakeIDs: map[string]bool{}, textIDs: map[string]bool{}}
+	return &hybridSession{
+		client: client, cfg: cfg, speech: speech, fish: fish, logger: logger, onUsage: onUsage,
+		ctx: ctx, cancel: cancel, out: make(chan *genai.LiveServerMessage, 256), fakeIDs: map[string]bool{}, textIDs: map[string]bool{},
+	}
 }
 
 func (h *hybridSession) Receive() (*genai.LiveServerMessage, error) {

@@ -37,9 +37,12 @@
       <label class="field"><span>How do you say it?</span><input data-bind="reading" placeholder="ブディ" lang="ja"></label>
     </div>
     <div class="field">
-      <span>Level</span>
+      <span>Level <b class="level-now" data-text="$level">{{.Level}}</b></span>
       <div class="level-pick">
-        {{range levels}}<button type="button" data-class:on="$level == '{{.}}'" data-on:click="$level = '{{.}}'">{{.}}</button>{{end}}
+        {{range levelGroups}}<div class="level-group">
+          <div class="level-steps">{{range .}}<button type="button" aria-label="{{.}}" data-class:on="$level == '{{.}}'" data-on:click="$level = '{{.}}'"></button>{{end}}</div>
+          <span>{{slice (index . 0) 4}}</span>
+        </div>{{end}}
       </div>
     </div>
     <label class="field"><span>Discord username</span><input data-bind="discord" placeholder="budi" autocapitalize="off"></label>

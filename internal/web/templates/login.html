@@ -1,5 +1,5 @@
 {{define "login"}}{{template "head" .}}
-<main class="login" data-signals="{step: 'pick', mode: 'guest', name: '', reading: '', password: ''}">
+<main class="login" data-signals="{step: 'pick', mode: 'guest', name: '', reading: '', password: '', pass: ''}">
   <form class="login-card" data-on:submit__prevent="@post('/login')">
     <div class="say">
       <span class="mark mascot">先</span>
@@ -26,6 +26,10 @@
       <div class="q-step reveal" data-show="$name.trim().length > 0" style="display:none">
         <h2 class="q-label">How do you say it?</h2>
         <input class="big-input" data-bind="reading" placeholder="ブディ" lang="ja">
+        {{if .Data}}
+        <h2 class="q-label">Room passphrase</h2>
+        <input class="big-input" type="password" data-bind="pass" autocomplete="off">
+        {{end}}
       </div>
     </div>
 
@@ -37,7 +41,7 @@
 
     <div class="q-foot" data-show="$step != 'pick'" style="display:none">
       <button type="button" class="btn" data-on:click="$step = 'pick'">Back</button>
-      <button class="btn primary" type="submit" data-attr:disabled="$step == 'guest' ? !$name.trim() : !$password">Let's go</button>
+      <button class="btn primary" type="submit" data-attr:disabled="$step == 'guest' ? !$name.trim(){{if .Data}} || !$pass{{end}} : !$password">Let's go</button>
     </div>
   </form>
 </main>

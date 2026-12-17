@@ -337,3 +337,29 @@ func sentence(d *LineData, order []int) string {
 	}
 	return b.String()
 }
+
+// Levels lists the 15 level steps, from "Low N5" to "High N1".
+func Levels() []string {
+	out := make([]string, 15)
+	for i := range out {
+		out[i] = lvLabel(i)
+	}
+	return out
+}
+
+// LevelIndex finds a level step by its label. A bare JLPT level such as "N4"
+// is its middle step, and "Beginner" is the first step. Anything else is -1.
+func LevelIndex(label string) int {
+	if label == "Beginner" {
+		return 0
+	}
+	for i, l := range Levels() {
+		if l == label {
+			return i
+		}
+	}
+	if i := slices.Index(levels, label); i >= 0 {
+		return i*3 + 1
+	}
+	return -1
+}

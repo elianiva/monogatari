@@ -22,7 +22,7 @@ templ Slider(cur int) {
 								class={ "step-b", templ.KV("on", g*3+k <= cur), templ.KV("cur", g*3+k == cur) }
 								aria-label={ positions[k] + " " + l }
 								aria-pressed={ strconv.FormatBool(g*3+k == cur) }
-								data-on:click={ fmt.Sprintf("@post('/level?lv=%d')", g*3+k) }
+								data-on:click={ fmt.Sprintf("@post('/story/level?lv=%d')", g*3+k) }
 							></button>
 						}
 					</div>
@@ -46,7 +46,7 @@ templ Roster(v V, kick bool) {
 					}
 					<span class="tick">✓</span>
 					if kick && v.isHost() && p != v.Me {
-						<button class="kick" aria-label={ "Remove " + p.Name } data-on:click={ "@post('/kick?id=" + p.ID + "')" }>✕</button>
+						<button class="kick" aria-label={ "Remove " + p.Name } data-on:click={ "@post('/story/kick?id=" + p.ID + "')" }>✕</button>
 					}
 				</div>
 			}
@@ -57,16 +57,16 @@ templ Roster(v V, kick bool) {
 templ ReadyButton(v V, on, off string) {
 	{{ rd, c := v.R.readyCount() }}
 	if v.Me.Ready {
-		<button class="btn ghost" data-on:click="@post('/ready')">{ fmt.Sprintf("%s · %d/%d", off, rd, c) }</button>
+		<button class="btn ghost" data-on:click="@post('/story/ready')">{ fmt.Sprintf("%s · %d/%d", off, rd, c) }</button>
 	} else {
-		<button class="btn green" data-on:click="@post('/ready')">{ fmt.Sprintf("%s · %d/%d", on, rd, c) }</button>
+		<button class="btn green" data-on:click="@post('/story/ready')">{ fmt.Sprintf("%s · %d/%d", on, rd, c) }</button>
 	}
 }
 
 templ LogBox(v V) {
 	if v.Me != nil {
 		<div class="logbox" id="logbox">
-			<button class="link" data-on:click="@post('/toggle?k=log')">
+			<button class="link" data-on:click="@post('/story/toggle?k=log')">
 				if v.Me.Open["log"] {
 					Hide log
 				} else {
@@ -82,10 +82,9 @@ templ LogBox(v V) {
 
 templ JoinView(v V) {
 	<div class="card pop">
-		<h1>Join the story</h1>
-		<input class="input" data-bind:_name placeholder="Your name" maxlength="16" autocomplete="off" aria-label="Your name" data-on:keydown.enter="$_name && @post('/join',{filterSignals:{include:/^(pid|_name)$/,exclude:/(?!)/}})"/>
+		<h1><span class="kana" lang="ja">さんか</span>Join the story</h1>
 		@Slider(v.R.prefLv(v.Token))
-		<button class="btn green" data-on:click="$_name && @post('/join',{filterSignals:{include:/^(pid|_name)$/,exclude:/(?!)/}})">Join</button>
+		<button class="btn green" data-on:click="@post('/story/join')">Join</button>
 		if msg := v.R.joinErr[v.Token]; msg != "" {
 			<p class="err center" role="alert">{ msg }</p>
 		}
@@ -99,12 +98,12 @@ templ JoinView(v V) {
 
 templ LobbyView(v V) {
 	<div class="card pop">
-		<h1>Lobby</h1>
+		<h1><span class="kana" lang="ja">まちあい</span>Lobby</h1>
 		@Roster(v, true)
 		if v.isHost() {
 			<div class="chips">
-				<button class={ "chip", templ.KV("on", v.R.Mode == "story") } data-on:click="@post('/mode?m=story')">Story</button>
-				<button class={ "chip", templ.KV("on", v.R.Mode == "grammar") } data-on:click="@post('/mode?m=grammar')">Grammar</button>
+				<button class={ "chip", templ.KV("on", v.R.Mode == "story") } data-on:click="@post('/story/mode?m=story')">Story</button>
+				<button class={ "chip", templ.KV("on", v.R.Mode == "grammar") } data-on:click="@post('/story/mode?m=grammar')">Grammar</button>
 			</div>
 		}
 		if v.R.Mode == "grammar" {
@@ -114,9 +113,9 @@ templ LobbyView(v V) {
 		}
 		if len(v.R.Players) == 1 && v.R.Mode == "story" {
 			if v.R.Solo {
-				<button class="btn ghost" aria-pressed="true" data-on:click="@post('/solo?on=0')">Solo: on</button>
+				<button class="btn ghost" aria-pressed="true" data-on:click="@post('/story/solo?on=0')">Solo: on</button>
 			} else {
-				<button class="btn ghost" aria-pressed="false" data-on:click="@post('/solo?on=1')">Play solo</button>
+				<button class="btn ghost" aria-pressed="false" data-on:click="@post('/story/solo?on=1')">Play solo</button>
 			}
 		}
 		if v.R.Mode != "grammar" || v.R.Point != nil {
@@ -129,14 +128,14 @@ templ LobbyView(v V) {
 			<p class="err center" role="alert">{ v.R.Err }</p>
 		}
 		@LogBox(v)
-		<button class="link" data-on:click="@post('/leave')">Leave</button>
+		<button class="link" data-on:click="@post('/story/leave')">Leave</button>
 	</div>
 }
 
 templ GeneratingView(v V) {
 	<div class="card pop center">
 		<div class="big bob">📖</div>
-		<h2>Writing your story<span class="dots"></span></h2>
+		<h2><span class="kana" lang="ja">しっぴつちゅう</span>Writing your story<span class="dots"></span></h2>
 		@Roster(v, false)
 		@LogBox(v)
 	</div>
@@ -161,7 +160,7 @@ templ PointPicker(v V) {
 			</p>
 		}
 		if v.isHost() {
-			<button class="btn ghost" data-on:click="@post('/toggle?k=pick')">
+			<button class="btn ghost" data-on:click="@post('/story/toggle?k=pick')">
 				if v.open("pick") {
 					Close the list
 				} else {
@@ -172,12 +171,12 @@ templ PointPicker(v V) {
 				{{ tab := r.pointTab(v.Me) }}
 				<div class="chips">
 					for _, l := range levels {
-						<button class={ "chip", templ.KV("on", l == tab) } data-on:click={ "@post('/tab?l=" + l + "')" }>{ l }</button>
+						<button class={ "chip", templ.KV("on", l == tab) } data-on:click={ "@post('/story/tab?l=" + l + "')" }>{ l }</button>
 					}
 				</div>
 				<div class="gl">
 					for i, g := range grammarLevel(tab) {
-						<button class={ "gp", templ.KV("on", r.Point != nil && r.Point.ID == g.ID) } data-on:click={ "@post('/point?id=" + g.ID + "')" }>
+						<button class={ "gp", templ.KV("on", r.Point != nil && r.Point.ID == g.ID) } data-on:click={ "@post('/story/point?id=" + g.ID + "')" }>
 							<span class="gn">{ strconv.Itoa(i + 1) }</span>
 							<span><b lang="ja">{ g.Pattern }</b><span class="muted">{ g.Meaning }</span></span>
 						</button>

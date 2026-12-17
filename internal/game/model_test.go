@@ -121,3 +121,14 @@ func TestObjSplitStreamsObjectsAcrossChunks(t *testing.T) {
 		}
 	}
 }
+
+func TestLevelIndex(t *testing.T) {
+	for label, want := range map[string]int{"Low N5": 0, "Mid N4": 4, "High N1": 14, "N4": 4, "N1": 13, "Beginner": 0, "": -1, "N6": -1} {
+		if got := LevelIndex(label); got != want {
+			t.Errorf("LevelIndex(%q) = %d, want %d", label, got, want)
+		}
+	}
+	if got := Levels()[4]; got != "Mid N4" {
+		t.Errorf("Levels()[4] = %q, want Mid N4", got)
+	}
+}

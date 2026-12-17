@@ -1,4 +1,4 @@
-// Command sensei runs the Japanese tutor bot and its dashboard.
+// Command monogatari runs the story game, the Sensei voice tutor bot, and their dashboard.
 package main
 
 import (
@@ -6,20 +6,21 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log/slog"
-	"net/http"
-	"os"
-	"os/signal"
-	"syscall"
-	"time"
-
+	"monogatari/internal/game"
 	"monogatari/internal/store"
 	"monogatari/internal/tutor"
 	"monogatari/internal/web"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
 )
 
 func main() {
-	addr := env("SENSEI_ADDR", ":8080")
-	st, err := store.Open(env("SENSEI_DB", "sensei.db"))
+	addr := ":" + env("PORT", "8080")
+	st, err := store.Open(env("DB_PATH", "monogatari.db"))
 	if err != nil {
 		slog.Error("open database", "err", err)
 		os.Exit(1)
@@ -38,15 +39,28 @@ func main() {
 	eng := tutor.New(st)
 	slog.SetDefault(eng.Logger())
 
-	password := os.Getenv("SENSEI_ADMIN_PASSWORD")
+	// The story writer falls back to the Gemini key saved in the dashboard.
+	if set, err := st.Settings(); err == nil {
+		game.UseGeminiKey(set.GeminiKey)
+	}
+	slog.Info("story writer", "llm", game.Describe())
+	if n, err := strconv.Atoi(os.Getenv("MAX_GAMES_PER_HOUR")); err == nil && n > 0 {
+		game.SetMaxGames(n)
+	}
+
+	password := os.Getenv("ADMIN_PASSWORD")
 	if password == "" {
 		b := make([]byte, 6)
 		rand.Read(b)
 		password = hex.EncodeToString(b)
-		slog.Warn("SENSEI_ADMIN_PASSWORD is not set; using a one-time password", "password", password)
+		slog.Warn("ADMIN_PASSWORD is not set; using a one-time password", "password", password)
+	}
+	passphrase := os.Getenv("ROOM_PASSPHRASE")
+	if passphrase == "" {
+		slog.Warn("ROOM_PASSPHRASE is not set: anyone with the link can sign in as a student")
 	}
 
-	srv, err := web.New(st, eng, password)
+	srv, err := web.New(st, eng, password, passphrase)
 	if err != nil {
 		slog.Error("load templates", "err", err)
 		os.Exit(1)

@@ -2,6 +2,7 @@ package tutor
 
 import (
 	"math"
+	"monogatari/internal/store"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,8 +11,6 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"google.golang.org/genai"
 	"gopkg.in/hraban/opus.v2"
-
-	"monogatari/internal/store"
 )
 
 // turnRig drives the engine's audio gate with real Opus frames, without

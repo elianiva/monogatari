@@ -79,7 +79,8 @@ func (u User) Spoken() string {
 
 // pastDefaults are earlier default prompts. A saved prompt that still equals
 // one of them is upgraded to DefaultPrompt when the store opens.
-var pastDefaults = []string{`You are Sensei, a warm and patient Japanese tutor running a speaking drill for a small study group in a Discord voice call.
+var pastDefaults = []string{
+	`You are Sensei, a warm and patient Japanese tutor running a speaking drill for a small study group in a Discord voice call.
 
 Speak mostly in simple Japanese that matches each student's level, and switch to short English explanations only when a student is stuck. Keep every turn short: one question or one correction at a time.
 
@@ -269,6 +270,12 @@ CREATE TABLE IF NOT EXISTS lessons (
 	if err != nil {
 		return nil, err
 	}
+	// Levels used to be "Beginner" or a bare JLPT level. They are now one of
+	// the story game's 15 steps, such as "Mid N4".
+	if _, err := db.Exec(`UPDATE users SET level = CASE level WHEN 'Beginner' THEN 'Low N5' ELSE 'Mid ' || level END
+		WHERE level IN ('Beginner', 'N5', 'N4', 'N3', 'N2', 'N1')`); err != nil {
+		return nil, err
+	}
 	for _, old := range pastDefaults {
 		if _, err := db.Exec(`UPDATE settings SET value = ? WHERE key = 'prompt' AND value = ?`, DefaultPrompt, old); err != nil {
 			return nil, err
@@ -378,7 +385,7 @@ func (s *Store) User(id int64) (User, error) {
 func (s *Store) UserByName(name string) (User, error) {
 	u, err := scanUser(s.db.QueryRow(`SELECT `+userCols+` FROM users WHERE name = ?`, name))
 	if errors.Is(err, sql.ErrNoRows) {
-		res, err := s.db.Exec(`INSERT INTO users(name) VALUES(?)`, name)
+		res, err := s.db.Exec(`INSERT INTO users(name, level) VALUES(?, 'Low N5')`, name)
 		if err != nil {
 			return User{}, err
 		}

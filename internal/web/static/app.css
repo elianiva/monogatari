@@ -24,6 +24,8 @@
 .c4 { --c: var(--purple); --cs: var(--purple-soft); --cd: var(--purple-dark); }
 .c5 { --c: var(--orange); --cs: var(--orange-soft); --cd: var(--orange-dark); }
 
+/* Dashboard rules stop at the story game, which has its own (game.css). */
+@scope (:root) to (.mg) {
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 700 17px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
@@ -35,12 +37,10 @@ rt { font-size: max(.45em, 11px); font-weight: 800; color: var(--pink-dark); let
 .muted { color: var(--faint); }
 ::selection { background: var(--pink-soft); }
 .kana { display: block; font-size: 15px; font-weight: 800; color: var(--pink); letter-spacing: .25em; margin-bottom: 4px; }
-
 /* Chunky surfaces: a 2px outline with a thicker bottom edge. */
 .card, .step, .idcard, .mini-card, .logs, .scene, .login-card, .dock-btn, .dock-items, .chat-inner, .chat-toggle, .toast, .empty {
   background: var(--surface); border: 2px solid var(--line); border-bottom-width: 4px; border-radius: 20px;
 }
-
 /* ---------- Buttons ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; height: 50px; padding: 0 24px; border: 2px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--blue); font: 800 15px var(--font); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; box-shadow: 0 4px 0 var(--line); transition: filter .1s; }
 .btn:hover { filter: brightness(1.05); background-color: var(--bg2); }
@@ -54,7 +54,6 @@ rt { font-size: max(.45em, 11px); font-weight: 800; color: var(--pink-dark); let
 .btn.ghost { border: 0; box-shadow: none; background: none; color: var(--faint); }
 .btn.ghost:hover { color: var(--ink-soft); background: var(--bg2); }
 .btn.sm { height: 40px; padding: 0 16px; font-size: 13px; }
-
 /* ---------- Menu ---------- */
 .dock { position: fixed; left: 24px; bottom: 24px; z-index: 40; }
 .dock-btn { display: flex; align-items: center; gap: 12px; padding: 6px 22px 6px 6px; border-radius: 999px; color: var(--ink); font: 800 17px var(--font); cursor: pointer; }
@@ -72,7 +71,6 @@ rt { font-size: max(.45em, 11px); font-weight: 800; color: var(--pink-dark); let
 .dock-item.ink { color: var(--ink-soft); }
 .dock-who { display: flex; align-items: center; gap: 12px; padding: 6px 8px 12px; margin-bottom: 4px; border-bottom: 2px solid var(--line); font-weight: 800; }
 .dock-who .avatar { width: 36px; height: 36px; font-size: 15px; }
-
 /* ---------- Common ---------- */
 .page { max-width: 1000px; margin: 0 auto; padding: 72px 24px 140px; }
 .page.narrow { max-width: 680px; }
@@ -80,7 +78,6 @@ rt { font-size: max(.45em, 11px); font-weight: 800; color: var(--pink-dark); let
 .page-head h1 { margin: 0; }
 .back { display: inline-block; margin-bottom: 20px; font-weight: 800; color: var(--faint); text-transform: uppercase; font-size: 14px; letter-spacing: .06em; }
 .back:hover { color: var(--blue); }
-
 .form { padding: 28px; display: grid; gap: 22px; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .row.three { grid-template-columns: 1.4fr 1fr 1fr; }
@@ -105,7 +102,6 @@ input.mono { font-size: 15px; }
 .empty { padding: 56px 24px; text-align: center; color: var(--faint); font-weight: 800; grid-column: 1 / -1; }
 .empty::before { content: "(・ω・)"; display: block; font-size: 28px; color: var(--pink); margin-bottom: 4px; }
 .after { margin-top: 28px; display: flex; justify-content: flex-end; }
-
 /* ---------- Sign in ---------- */
 .login { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .login-card { width: 100%; max-width: 460px; display: grid; gap: 28px; padding: 36px; border: 0; }
@@ -126,7 +122,6 @@ input.mono { font-size: 15px; }
 .choice:active { transform: translateY(2px); border-bottom-width: 2px; }
 .q-foot { display: flex; gap: 12px; }
 .q-foot .btn.primary { flex: 1; }
-
 /* ---------- Room ---------- */
 /* Fits the screen; below 480px tall the page scrolls so the table stays readable. */
 .room-page { display: flex; height: max(100vh, 480px); height: max(100dvh, 480px); padding: 16px 24px; }
@@ -146,7 +141,6 @@ input.mono { font-size: 15px; }
 .status-connecting { background: var(--yellow-soft); color: var(--yellow-dark); }
 .status-connecting i { background: var(--yellow); animation: pulse .8s infinite; }
 .alert { margin-top: 20px; background: var(--red-soft); color: var(--red-dark); font-weight: 800; padding: 14px 20px; border-radius: 16px; }
-
 /* Seats sit with the avatar centre on the circle. */
 /* The stage takes the height left over. Seats sit on an oval that fills it, so a short, wide screen still spreads them out. */
 .stage { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; }
@@ -164,7 +158,6 @@ input.mono { font-size: 15px; }
 .sun.talking .bars i:nth-child(2) { animation-delay: .12s; }
 .sun.talking .bars i:nth-child(3) { animation-delay: .24s; }
 .sun.talking .bars i:nth-child(4) { animation-delay: .36s; }
-
 .seat { position: absolute; z-index: 3; left: calc(50% + var(--dx)); top: calc(50% + var(--dy)); translate: -50% calc(var(--av) / -2); transform-origin: 50% calc(var(--av) / 2); width: 130px; display: grid; justify-items: center; text-align: center; transition: opacity .3s, scale .3s var(--ease); }
 .seat-pic { position: relative; width: var(--av); height: var(--av); margin-bottom: 10px; }
 .seat .avatar { width: 100%; height: 100%; box-shadow: 0 0 0 4px var(--surface), 0 0 0 8px var(--c); transition: box-shadow .2s; }
@@ -188,7 +181,6 @@ input.mono { font-size: 15px; }
 .seat-meta { display: flex; justify-content: center; gap: 4px; margin-top: 4px; }
 .you { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 10px; background: var(--pink); color: #fff; font-size: 12px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
 .table-empty { position: absolute; left: 50%; top: 82%; translate: -50% 0; width: 100%; text-align: center; font-weight: 800; color: var(--faint); }
-
 /* Turn bar, like a lesson feedback banner. */
 .callout { display: grid; justify-items: center; }
 .callout-turn { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: min(560px, 100%); padding: 18px 18px 18px 28px; border-radius: 24px; background: var(--hl-soft); color: var(--hl-dark); animation: rise .35s var(--ease); }
@@ -205,7 +197,6 @@ input.mono { font-size: 15px; }
 .subtitle b { display: block; font-size: 13px; color: var(--faint); letter-spacing: .08em; text-transform: uppercase; }
 .subtitle.tutor b { color: var(--pink-dark); }
 .subtitle.quiet { color: var(--faint); }
-
 /* Transcript drawer */
 /* A narrow scene gets smaller buttons, so the header stays on one row where it can. */
 @container scene (max-width: 1000px) {
@@ -235,7 +226,6 @@ input.mono { font-size: 15px; }
 .line.tutor { align-self: flex-end; border-radius: 18px 18px 6px 18px; border-color: var(--pink-soft); background: var(--pink-soft); }
 .line.tutor b { color: var(--pink-dark); }
 .empty-line { color: var(--faint); margin: 0; text-align: center; }
-
 /* ---------- Student card ---------- */
 .profile { display: grid; gap: 24px; }
 .idcard { overflow: hidden; border-color: var(--pink); }
@@ -253,7 +243,6 @@ input.mono { font-size: 15px; }
 .level-pick button { height: 48px; min-width: 64px; padding: 0 16px; border: 2px solid var(--line); border-bottom-width: 4px; border-radius: 14px; background: var(--surface); color: var(--ink-soft); font: 900 16px var(--font); cursor: pointer; }
 .level-pick button:hover { background: var(--bg2); }
 .level-pick button.on { background: var(--blue-soft); border-color: var(--blue); color: var(--blue-dark); }
-
 /* Practice history */
 .notes { margin-top: 28px; }
 .notes h2 { font-size: 24px; font-weight: 900; margin-bottom: 14px; }
@@ -261,15 +250,18 @@ input.mono { font-size: 15px; }
 .note { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; }
 .note:nth-child(odd) { background: var(--bg2); }
 .note-mark { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 15px; font-weight: 900; }
-.note.correct .note-mark { background: var(--green); } .note.correct .note-mark::before { content: "✓"; }
-.note.self_corrected .note-mark { background: var(--blue); } .note.self_corrected .note-mark::before { content: "↺"; }
-.note.needed_help .note-mark { background: var(--yellow); } .note.needed_help .note-mark::before { content: "?"; }
-.note.missed .note-mark { background: var(--red); } .note.missed .note-mark::before { content: "✕"; }
+.note.correct .note-mark { background: var(--green); }
+.note.correct .note-mark::before { content: "✓"; }
+.note.self_corrected .note-mark { background: var(--blue); }
+.note.self_corrected .note-mark::before { content: "↺"; }
+.note.needed_help .note-mark { background: var(--yellow); }
+.note.needed_help .note-mark::before { content: "?"; }
+.note.missed .note-mark { background: var(--red); }
+.note.missed .note-mark::before { content: "✕"; }
 .note-body { flex: 1; min-width: 0; display: grid; }
 .note-body b { font-weight: 900; }
 .note-body span { color: var(--ink-soft); font-size: 15px; }
 .note-when { flex: none; color: var(--faint); font-size: 14px; }
-
 /* ---------- Students ---------- */
 .inline-add { display: flex; gap: 12px; }
 .inline-add input { width: 240px; }
@@ -283,7 +275,6 @@ input.mono { font-size: 15px; }
 .mini-sub { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--faint); min-width: 0; }
 .mini-sub .chip { height: 24px; padding: 0 8px; font-size: 13px; background: var(--cs); color: var(--cd); }
 .mini-sub .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 /* ---------- Settings ---------- */
 .steps { display: grid; gap: 16px; }
 .step summary { border-radius: 18px; display: flex; align-items: center; gap: 16px; padding: 18px 22px; cursor: pointer; list-style: none; }
@@ -292,7 +283,6 @@ input.mono { font-size: 15px; }
 .step-num { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--c); color: #fff; font-size: 18px; font-weight: 900; box-shadow: 0 3px 0 var(--cd); }
 .step-title { flex: 1; font-size: 21px; font-weight: 900; }
 .step-body { display: grid; gap: 22px; padding: 6px 22px 28px; animation: rise .3s var(--ease); }
-
 .group { margin: 10px 0 -8px; font-size: 13px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
 .group:first-child { margin-top: 0; }
 .toggles { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -304,7 +294,6 @@ input.mono { font-size: 15px; }
 .toggle input:checked + i { background: var(--blue); }
 .toggle input:checked + i::after { translate: 18px 0; }
 .toggle input:focus-visible + i { outline: 3px solid var(--blue-soft); }
-
 /* ---------- Select ---------- */
 .sel { position: relative; }
 .sel select { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
@@ -324,27 +313,17 @@ input.mono { font-size: 15px; }
 .sel-list li[aria-selected="true"] { background: var(--blue-soft); color: var(--blue-dark); }
 .sel-list li[aria-selected="true"] small { background: var(--surface); color: var(--blue-dark); }
 .sel-list li[aria-selected="true"]::after { content: ""; position: absolute; right: 16px; top: 50%; width: 6px; height: 11px; border: solid var(--blue); border-width: 0 3px 3px 0; transform: translateY(-65%) rotate(45deg); }
-
 /* ---------- Logs ---------- */
 .logs { height: calc(100vh - 260px); overflow: auto; display: flex; flex-direction: column-reverse; padding: 20px 24px; font: 600 13.5px/1.75 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); }
 .log { white-space: pre-wrap; word-break: break-word; }
 .log.warn { color: var(--red-dark); }
 .log.muted { color: var(--faint); }
-
 /* ---------- Toast ---------- */
 #toast:empty { display: none; }
 .toast { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-radius: 16px; font-weight: 800; animation: toast 3.2s forwards; z-index: 50; max-width: calc(100vw - 48px); }
 .toast::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--green); flex: none; }
 .toast.error { color: var(--red-dark); }
 .toast.error::before { background: var(--red); }
-
-@property --p { syntax: "<number>"; inherits: false; initial-value: 0; }
-@keyframes toast { 0% { opacity: 0; translate: 0 -12px; } 8%, 85% { opacity: 1; translate: 0 0; } 100% { opacity: 0; visibility: hidden; } }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-@keyframes pulse { 50% { opacity: .35; } }
-@keyframes bar { 0%, 100% { height: 4px; } 50% { height: 16px; } }
-@keyframes breathe { to { transform: scale(1.05); } }
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
@@ -385,17 +364,14 @@ input.mono { font-size: 15px; }
   .dock { left: 14px; bottom: 14px; }
   .chat-toggle { right: 14px; bottom: 14px; }
 }
-
 /* Seat menu */
 .seat.menu { z-index: 6; }
 .seat-menu { position: absolute; top: calc(100% + 8px); left: 50%; translate: -50% 0; display: grid; gap: 8px; padding: 10px; background: var(--surface); border: 2px solid var(--line); border-radius: 18px; box-shadow: 0 4px 0 var(--line); z-index: 6; }
 .seat-menu .btn { white-space: nowrap; }
 .seat.out:has(.seat-menu:not([style*="none"])) { opacity: 1; }
-
 /* Cost meter */
 .meter { position: absolute; right: 28px; bottom: 24px; z-index: 4; display: inline-flex; align-items: baseline; gap: 6px; height: 30px; padding: 0 12px; border-radius: 10px; background: var(--bg2); color: var(--faint); font-weight: 800; font-size: 13px; line-height: 30px; }
 .meter b { color: var(--ink-soft); font-size: 15px; }
-
 /* Lessons */
 .lesson-list { display: grid; gap: 14px; }
 .lesson-row { display: flex; align-items: center; gap: 16px; padding: 18px 22px; border-radius: 20px; background: var(--bg2); color: inherit; text-decoration: none; transition: scale .2s var(--ease); }
@@ -412,3 +388,29 @@ input.mono { font-size: 15px; }
 .recap ul { margin: 12px 0 0; padding-left: 18px; color: var(--ink-soft); }
 .lesson-lines { max-height: none; overflow: visible; padding: 0; }
 .lesson-row .chip { background: var(--surface); }
+}
+
+@property --p { syntax: "<number>"; inherits: false; initial-value: 0; }
+@keyframes toast { 0% { opacity: 0; translate: 0 -12px; } 8%, 85% { opacity: 1; translate: 0 0; } 100% { opacity: 0; visibility: hidden; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pulse { 50% { opacity: .35; } }
+@keyframes bar { 0%, 100% { height: 4px; } 50% { height: 16px; } }
+@keyframes breathe { to { transform: scale(1.05); } }
+
+@scope (:root) to (.mg) {
+/* On the story page the menu sits at the top left of the game column and opens downward. */
+.dock.top { position: absolute; top: 24px; bottom: auto; left: max(16px, calc(50% - 264px)); }
+.dock.top .dock-items { top: calc(100% + 12px); bottom: auto; transform-origin: top left; transform: translateY(-8px) scale(.96); }
+.dock.top.open .dock-items { transform: none; }
+.story-page { position: relative; }
+
+/* Profile level: five JLPT levels, each split into low, mid, and high steps. */
+.level-pick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.level-group { display: grid; gap: 6px; justify-items: center; }
+.level-steps { display: flex; gap: 4px; width: 100%; }
+.level-pick .level-steps button { flex: 1; min-width: 0; height: 44px; padding: 0; border-radius: 10px; }
+.level-pick .level-steps button.on { background: var(--blue); border-color: var(--blue-dark); }
+.level-group span { font-size: 14px; font-weight: 900; color: var(--faint); }
+.level-now { margin-left: 8px; color: var(--blue-dark); }
+.hanko { font-size: 15px; line-height: 1.1; text-align: center; padding: 6px; }
+}

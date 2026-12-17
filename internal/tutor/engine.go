@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"maps"
 	"math/rand/v2"
+	"monogatari/internal/store"
 	"os"
 	"slices"
 	"sort"
@@ -30,8 +31,6 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"google.golang.org/genai"
 	"gopkg.in/hraban/opus.v2"
-
-	"monogatari/internal/store"
 )
 
 const (

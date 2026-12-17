@@ -58,7 +58,7 @@ templ BriefingView(v V) {
 			</section>
 		} else if step == 1 {
 			<section class="step">
-				<h2>Words to know</h2>
+				<h2><span class="kana" lang="ja">たんご</span>Words to know</h2>
 				<div class="wordgrid">
 					for _, wd := range br.Words {
 						<div class="wc" lang="ja"><ruby>{ wd.JP }<rt>{ wd.Reading }</rt></ruby><span lang="en">{ wd.EN }</span></div>
@@ -73,7 +73,7 @@ templ BriefingView(v V) {
 						<p class="jp sent" lang="ja">@NotationWrap(l)</p>
 					}
 				</div>
-				<button class="link" data-on:click="@post('/toggle?k=en')">
+				<button class="link" data-on:click="@post('/story/toggle?k=en')">
 					if v.Me.Open["en"] {
 						Hide English
 					} else {
@@ -105,16 +105,16 @@ templ Dock(v V, step int) {
 			}
 			<div class="dock-btns">
 				if step > 0 && v.R.Mode != "grammar" {
-					<button class="btn ghost back" data-on:click="@post('/brief?d=-1')">Back</button>
+					<button class="btn ghost back" data-on:click="@post('/story/brief?d=-1')">Back</button>
 				}
 				if step < 2 {
-					<button class="btn green" data-on:click="@post('/brief?d=1')">Continue</button>
+					<button class="btn green" data-on:click="@post('/story/brief?d=1')">Continue</button>
 				} else {
 					@ReadyButton(v, "Start", "Waiting")
 				}
 			</div>
 			if step == 2 && v.isHost() {
-				<button class="link" data-on:click="@post('/startnow')">Start without waiting</button>
+				<button class="link" data-on:click="@post('/story/startnow')">Start without waiting</button>
 			}
 		</div>
 	</div>
@@ -122,7 +122,7 @@ templ Dock(v V, step int) {
 
 templ TrToggle(v V) {
 	if v.Me != nil {
-		<button class="link tr" data-on:click="@post('/toggle?k=tr')">
+		<button class="link tr" data-on:click="@post('/story/toggle?k=tr')">
 			if v.open("tr") {
 				Hide translation
 			} else {

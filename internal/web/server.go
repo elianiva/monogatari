@@ -13,6 +13,9 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"monogatari/internal/game"
+	"monogatari/internal/store"
+	"monogatari/internal/tutor"
 	"net/http"
 	"sort"
 	"strconv"
@@ -22,9 +25,6 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/starfederation/datastar-go/datastar"
-
-	"monogatari/internal/store"
-	"monogatari/internal/tutor"
 )
 
 //go:embed templates/*.html
@@ -34,16 +34,25 @@ var templateFS embed.FS
 var staticFS embed.FS
 
 type Server struct {
-	store    *store.Store
-	engine   *tutor.Engine
-	password string
-	secret   []byte
-	tmpl     *template.Template
+	store      *store.Store
+	engine     *tutor.Engine
+	password   string
+	passphrase string // students must enter it to sign in, when set
+	secret     []byte
+	tmpl       *template.Template
+
+	failMu sync.Mutex
+	fails  map[string][]time.Time // failed sign-ins by client address
 }
 
-var Levels = []string{"Beginner", "N5", "N4", "N3", "N2", "N1"}
+// levelGroups splits the 15 level steps into their five JLPT levels, for the level picker.
+func levelGroups() [][]string {
+	ls := game.Levels()
+	return [][]string{ls[0:3], ls[3:6], ls[6:9], ls[9:12], ls[12:15]}
+}
 
-func New(st *store.Store, eng *tutor.Engine, adminPassword string) (*Server, error) {
+// New builds the dashboard. A non-empty passphrase is asked of students when they sign in.
+func New(st *store.Store, eng *tutor.Engine, adminPassword, passphrase string) (*Server, error) {
 	secret, err := sessionSecret(st)
 	if err != nil {
 		return nil, err
@@ -51,9 +60,14 @@ func New(st *store.Store, eng *tutor.Engine, adminPassword string) (*Server, err
 	version := staticVersion()
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		// asset adds a content hash so browsers load new files after a deploy.
-		"asset":    func(name string) string { return "/static/" + name + "?v=" + version },
-		"initials": initials,
-		"levels":   func() []string { return Levels },
+		"asset":       func(name string) string { return "/static/" + name + "?v=" + version },
+		"initials":    initials,
+		"levelGroups": levelGroups,
+		"guide": func() (template.HTML, error) {
+			var b bytes.Buffer
+			err := game.Guide().Render(context.Background(), &b)
+			return template.HTML(b.String()), err //nolint:gosec // templ escapes the guide's text
+		},
 		"json":     toJSON,
 		"contains": strings.Contains,
 		"mod":      func(a, b int) int { return a % b },
@@ -61,7 +75,7 @@ func New(st *store.Store, eng *tutor.Engine, adminPassword string) (*Server, err
 		"when":     func(t time.Time) string { return t.Local().Format("Mon 2 Jan, 15:04") },
 		"mins":     func(a, b time.Time) int { return int(b.Sub(a).Minutes() + 0.5) },
 		"pageLabel": func(nav string) string {
-			return map[string]string{"room": "Room", "profile": "Profile", "students": "Students", "student": "Students", "settings": "Settings", "logs": "Logs", "lessons": "Lessons", "lesson": "Lessons"}[nav]
+			return map[string]string{"room": "Room", "story": "Story", "profile": "Profile", "students": "Students", "student": "Students", "settings": "Settings", "logs": "Logs", "lessons": "Lessons", "lesson": "Lessons"}[nav]
 		},
 		"userSignals": func(u store.User) string {
 			return toJSON(map[string]string{"name": u.Name, "reading": u.Reading, "discord": u.Discord, "level": u.Level, "goals": u.Goals})
@@ -70,7 +84,7 @@ func New(st *store.Store, eng *tutor.Engine, adminPassword string) (*Server, err
 	if err != nil {
 		return nil, err
 	}
-	return &Server{store: st, engine: eng, password: adminPassword, secret: secret, tmpl: tmpl}, nil
+	return &Server{store: st, engine: eng, password: adminPassword, passphrase: passphrase, secret: secret, tmpl: tmpl, fails: map[string][]time.Time{}}, nil
 }
 
 // staticVersion hashes the embedded static files.
@@ -109,6 +123,8 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("GET /{$}", s.auth(false, s.roomPage))
+	mux.HandleFunc("GET /story", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) { s.render(w, r, "story", v, nil) }))
+	game.Mount(mux, s.player, s.savePlayerLevel)
 	mux.HandleFunc("GET /sse/room", s.auth(false, s.roomStream))
 	mux.HandleFunc("GET /profile", s.auth(false, s.profilePage))
 	mux.HandleFunc("POST /api/turn/done", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) {
@@ -201,7 +217,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	s.render(w, r, "login", Viewer{}, nil)
+	s.render(w, r, "login", Viewer{}, s.passphrase != "")
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -210,6 +226,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		Name     string `json:"name"`
 		Reading  string `json:"reading"`
 		Password string `json:"password"`
+		Pass     string `json:"pass"`
 	}
 	if err := datastar.ReadSignals(r, &in); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -218,8 +235,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	fail := func(msg string) {
 		datastar.NewSSE(w, r).PatchElements(`<p id="login-error" class="form-error">` + template.HTMLEscapeString(msg) + `</p>`)
 	}
+	ip := clientIP(r)
+	if s.blocked(ip) {
+		fail("Too many wrong tries. Try again in a few minutes.")
+		return
+	}
 	if in.Mode == "admin" {
 		if subtle.ConstantTimeCompare([]byte(in.Password), []byte(s.password)) != 1 {
+			s.failed(ip)
 			fail("Wrong password.")
 			return
 		}
@@ -228,6 +251,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
 			fail("Enter your name.")
+			return
+		}
+		if s.passphrase != "" && subtle.ConstantTimeCompare([]byte(in.Pass), []byte(s.passphrase)) != 1 {
+			s.failed(ip)
+			fail("Wrong passphrase.")
 			return
 		}
 		u, err := s.store.UserByName(name)
@@ -539,12 +567,36 @@ type settingsData struct {
 
 // voices are Gemini's prebuilt voices with Google's one-word description.
 var voices = [][2]string{
-	{"Zephyr", "Bright"}, {"Puck", "Upbeat"}, {"Charon", "Informative"}, {"Kore", "Firm"}, {"Fenrir", "Excitable"},
-	{"Leda", "Youthful"}, {"Orus", "Firm"}, {"Aoede", "Breezy"}, {"Callirrhoe", "Easy-going"}, {"Autonoe", "Bright"},
-	{"Enceladus", "Breathy"}, {"Iapetus", "Clear"}, {"Umbriel", "Easy-going"}, {"Algieba", "Smooth"}, {"Despina", "Smooth"},
-	{"Erinome", "Clear"}, {"Algenib", "Gravelly"}, {"Rasalgethi", "Informative"}, {"Laomedeia", "Upbeat"}, {"Achernar", "Soft"},
-	{"Alnilam", "Firm"}, {"Schedar", "Even"}, {"Gacrux", "Mature"}, {"Pulcherrima", "Forward"}, {"Achird", "Friendly"},
-	{"Zubenelgenubi", "Casual"}, {"Vindemiatrix", "Gentle"}, {"Sadachbia", "Lively"}, {"Sadaltager", "Knowledgeable"}, {"Sulafat", "Warm"},
+	{"Zephyr", "Bright"},
+	{"Puck", "Upbeat"},
+	{"Charon", "Informative"},
+	{"Kore", "Firm"},
+	{"Fenrir", "Excitable"},
+	{"Leda", "Youthful"},
+	{"Orus", "Firm"},
+	{"Aoede", "Breezy"},
+	{"Callirrhoe", "Easy-going"},
+	{"Autonoe", "Bright"},
+	{"Enceladus", "Breathy"},
+	{"Iapetus", "Clear"},
+	{"Umbriel", "Easy-going"},
+	{"Algieba", "Smooth"},
+	{"Despina", "Smooth"},
+	{"Erinome", "Clear"},
+	{"Algenib", "Gravelly"},
+	{"Rasalgethi", "Informative"},
+	{"Laomedeia", "Upbeat"},
+	{"Achernar", "Soft"},
+	{"Alnilam", "Firm"},
+	{"Schedar", "Even"},
+	{"Gacrux", "Mature"},
+	{"Pulcherrima", "Forward"},
+	{"Achird", "Friendly"},
+	{"Zubenelgenubi", "Casual"},
+	{"Vindemiatrix", "Gentle"},
+	{"Sadachbia", "Lively"},
+	{"Sadaltager", "Knowledgeable"},
+	{"Sulafat", "Warm"},
 }
 
 // fishVoices are popular Japanese voices in Fish Audio's library.
@@ -614,12 +666,14 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, v Viewer) 
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	d := settingsData{Settings: set, HasToken: set.DiscordToken != "", HasKey: set.GeminiKey != "", HasFishKey: set.FishKey != "", FishVoices: fishVoices, Voices: append(japaneseVoices(set.GeminiKey), voices...), Models: models,
+	d := settingsData{
+		Settings: set, HasToken: set.DiscordToken != "", HasKey: set.GeminiKey != "", HasFishKey: set.FishKey != "", FishVoices: fishVoices, Voices: append(japaneseVoices(set.GeminiKey), voices...), Models: models,
 		Signals: toJSON(map[string]any{
 			"discordToken": "", "geminiKey": "", "fishKey": "", "guildId": set.GuildID, "channelId": set.ChannelID,
 			"model": set.Model, "voice": set.Voice, "thinking": set.Thinking, "prompt": set.Prompt,
 			"turnSeconds": set.TurnSeconds, "silenceMs": set.SilenceMs, "live": set.Live, "focus": set.Focus, "topics": set.Topics,
-		})}
+		}),
+	}
 	s.render(w, r, "settings", v, d)
 }
 
@@ -729,5 +783,39 @@ func (s *Server) logsStream(w http.ResponseWriter, r *http.Request, v Viewer) {
 			return
 		case <-tick.C:
 		}
+	}
+}
+
+// ---- Story game ----
+
+// player tells the story game who is signed in. The admin plays as "Admin".
+func (s *Server) player(r *http.Request) (game.Who, bool) {
+	v, ok := s.viewer(r)
+	if !ok {
+		return game.Who{}, false
+	}
+	if v.Admin {
+		return game.Who{Token: "admin", Name: "Admin", Level: -1}, true
+	}
+	u, err := s.store.User(v.UserID)
+	if err != nil {
+		return game.Who{}, false
+	}
+	return game.Who{Token: fmt.Sprintf("u%d", u.ID), Name: u.Name, Level: game.LevelIndex(u.Level)}, true
+}
+
+// savePlayerLevel keeps a level picked in the story lobby on the student's profile.
+func (s *Server) savePlayerLevel(r *http.Request, lv int) {
+	v, ok := s.viewer(r)
+	if !ok || v.Admin {
+		return
+	}
+	u, err := s.store.User(v.UserID)
+	if err != nil || u.Level == game.Levels()[lv] {
+		return
+	}
+	u.Level = game.Levels()[lv]
+	if err := s.store.SaveUser(u); err == nil {
+		s.engine.Reconfigure()
 	}
 }

@@ -70,6 +70,8 @@ func (f *fishVoice) stream(ctx context.Context, text string, play func([]byte)) 
 // fishUsage reports the UTF-8 bytes Fish bills as prompt tokens.
 func fishUsage(text string) *genai.UsageMetadata {
 	n := int32(len(text))
-	return &genai.UsageMetadata{PromptTokenCount: n,
-		PromptTokensDetails: []*genai.ModalityTokenCount{{Modality: genai.MediaModalityText, TokenCount: n}}}
+	return &genai.UsageMetadata{
+		PromptTokenCount:    n,
+		PromptTokensDetails: []*genai.ModalityTokenCount{{Modality: genai.MediaModalityText, TokenCount: n}},
+	}
 }

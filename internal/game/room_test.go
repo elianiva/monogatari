@@ -128,46 +128,6 @@ func TestReadyVoteResets(t *testing.T) {
 	}
 }
 
-func TestPassphraseGate(t *testing.T) {
-	r := NewRoom()
-	r.Pass = "sesame"
-	a := strings.Repeat("a", 20)
-	r.Join(a, "A")
-	r.SetLevel(a, 9)
-	if len(r.Players) != 0 || len(r.prefs) != 0 {
-		t.Fatal("locked browser changed the room")
-	}
-	if page := r.View(a); !strings.Contains(page, "Enter the passphrase") || strings.Contains(page, "Join the story") {
-		t.Fatal("locked browser does not see only the gate")
-	}
-	r.Unlock(a, "1.1.1.1", "wrong")
-	if r.authed[a] || r.joinErr[a] == "" {
-		t.Fatal("wrong passphrase accepted")
-	}
-	r.Unlock(a, "1.1.1.1", "sesame")
-	r.Join(a, "A")
-	if len(r.Players) != 1 {
-		t.Fatal("correct passphrase did not unlock")
-	}
-}
-
-func TestPassphraseBruteForceLimit(t *testing.T) {
-	r := NewRoom()
-	r.Pass = "sesame"
-	for i := range maxFails {
-		r.Unlock(strings.Repeat(string(rune('a'+i)), 20), "9.9.9.9", "nope")
-	}
-	fresh := strings.Repeat("z", 20) // a new token from the same address
-	r.Unlock(fresh, "9.9.9.9", "sesame")
-	if r.authed[fresh] {
-		t.Fatal("correct passphrase accepted after too many failures from one address")
-	}
-	r.Unlock(fresh, "8.8.8.8", "sesame")
-	if !r.authed[fresh] {
-		t.Fatal("another address should not be blocked")
-	}
-}
-
 func TestKick(t *testing.T) {
 	r := NewRoom()
 	a, b := strings.Repeat("a", 20), strings.Repeat("b", 20)

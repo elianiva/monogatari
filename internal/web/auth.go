@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -67,4 +69,36 @@ func (s *Server) viewer(r *http.Request) (Viewer, bool) {
 		}
 	}
 	return v, true
+}
+
+const (
+	maxFails   = 5
+	failWindow = 10 * time.Minute
+)
+
+// blocked reports whether an address failed to sign in too often lately.
+func (s *Server) blocked(ip string) bool {
+	s.failMu.Lock()
+	defer s.failMu.Unlock()
+	cut := time.Now().Add(-failWindow)
+	s.fails[ip] = slices.DeleteFunc(s.fails[ip], func(t time.Time) bool { return t.Before(cut) })
+	return len(s.fails[ip]) >= maxFails
+}
+
+func (s *Server) failed(ip string) {
+	s.failMu.Lock()
+	defer s.failMu.Unlock()
+	s.fails[ip] = append(s.fails[ip], time.Now())
+}
+
+// clientIP prefers the first X-Forwarded-For entry, which the portal proxy sets.
+func clientIP(r *http.Request) string {
+	if f := r.Header.Get("X-Forwarded-For"); f != "" {
+		return strings.TrimSpace(strings.Split(f, ",")[0])
+	}
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return h
 }

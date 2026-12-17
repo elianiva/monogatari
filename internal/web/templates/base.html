@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=M+PLUS+Rounded+1c:wght@700;800&display=swap">
 <link rel="stylesheet" href="{{asset "app.css"}}">
+<link rel="stylesheet" href="{{asset "game.css"}}">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23ff5fa2'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='white'%3E先%3C/text%3E%3C/svg%3E">
 <script type="module" src="{{asset "datastar.js"}}"></script>
 <script type="module" src="{{asset "select.js"}}"></script>
@@ -16,10 +17,11 @@
 {{end}}
 
 {{define "nav"}}
-<nav class="dock" data-signals="{menu: false}" data-class:open="$menu" data-on:click__outside="$menu = false">
+<nav class="dock{{if eq .Nav "story"}} top{{end}}" data-signals="{menu: false}" data-class:open="$menu" data-on:click__outside="$menu = false">
   <div class="dock-items">
     <span class="dock-who"><span class="avatar">{{initials .Name}}</span>{{.Name}}</span>
     <a href="/" class="dock-item c0 {{if eq .Nav "room"}}here{{end}}"><b>部屋</b>Room</a>
+    <a href="/story" class="dock-item c5 {{if eq .Nav "story"}}here{{end}}"><b>物語</b>Story</a>
     {{if .Viewer.Admin}}
     <a href="/students" class="dock-item c1 {{if or (eq .Nav "students") (eq .Nav "student")}}here{{end}}"><b>生徒</b>Students</a>
     <a href="/settings" class="dock-item c2 {{if eq .Nav "settings"}}here{{end}}"><b>設定</b>Settings</a>

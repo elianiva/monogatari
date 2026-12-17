@@ -3,7 +3,6 @@ package game
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"maps"
@@ -46,8 +45,6 @@ type Room struct {
 	streams   map[string]int
 	prefs     map[string]int
 	joinErr   map[string]string
-	authed    map[string]bool
-	fails     map[string][]time.Time
 	hideFuri  map[string]bool
 	autoT     *time.Timer
 	genID     int
@@ -57,7 +54,6 @@ type Room struct {
 	Solo     bool
 	Mode     string   // story or grammar
 	Point    *Grammar // the grammar point of a grammar game, chosen by the host in the lobby
-	Pass     string
 	MaxGames int
 
 	Phase   string // lobby, generating, briefing, playing, finished
@@ -86,7 +82,7 @@ func NewRoom() *Room {
 	return &Room{
 		Phase: "lobby", Pick: -1, MaxGames: 10, Mode: "story", Reports: map[string]bool{},
 		subs: map[chan struct{}]struct{}{}, streams: map[string]int{}, prefs: map[string]int{},
-		joinErr: map[string]string{}, authed: map[string]bool{}, fails: map[string][]time.Time{}, hideFuri: map[string]bool{},
+		joinErr: map[string]string{}, hideFuri: map[string]bool{},
 	}
 }
 
@@ -227,40 +223,10 @@ func (r *Room) dropIfGone(token string) {
 	}
 }
 
-// allowed reports whether the browser may use the room: always when no passphrase is set.
-func (r *Room) allowed(token string) bool { return r.Pass == "" || r.authed[token] }
-
-const (
-	maxFails   = 5
-	failWindow = 10 * time.Minute
-)
-
-// Unlock checks the room passphrase. Failed tries are counted per client address.
-func (r *Room) Unlock(token, ip, pass string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.allowed(token) {
-		return
-	}
-	cut := time.Now().Add(-failWindow)
-	r.fails[ip] = slices.DeleteFunc(r.fails[ip], func(t time.Time) bool { return t.Before(cut) })
-	switch {
-	case len(r.fails[ip]) >= maxFails:
-		r.joinErr[token] = "Too many wrong tries. Try again in a few minutes."
-	case subtle.ConstantTimeCompare([]byte(pass), []byte(r.Pass)) == 1:
-		r.authed[token] = true
-		delete(r.joinErr, token)
-	default:
-		r.fails[ip] = append(r.fails[ip], time.Now())
-		r.joinErr[token] = "Wrong passphrase"
-	}
-	r.notify()
-}
-
 func (r *Room) Join(token, name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.Phase != "lobby" || !r.allowed(token) {
+	if r.Phase != "lobby" {
 		return
 	}
 	name = strings.TrimSpace(name)
@@ -339,9 +305,6 @@ func (r *Room) SetTab(token, level string) {
 func (r *Room) SetLevel(token string, lv int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.allowed(token) {
-		return
-	}
 	lv = max(0, min(14, lv))
 	r.prefs[token] = lv
 	if _, p := r.find(token); p != nil && r.Phase == "lobby" {
@@ -457,9 +420,6 @@ func (r *Room) Toggle(token, key string) {
 func (r *Room) ToggleFuri(token string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.allowed(token) {
-		return
-	}
 	r.hideFuri[token] = !r.hideFuri[token]
 	r.notify()
 }
@@ -1023,4 +983,14 @@ func levelSet(ls []string) map[string]bool {
 		m[l] = true
 	}
 	return m
+}
+
+// seedLevel starts a player's level picker at their profile level. A level
+// they already picked in this room wins.
+func (r *Room) seedLevel(token string, lv int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.prefs[token]; !ok && lv >= 0 && lv <= 14 {
+		r.prefs[token] = lv
+	}
 }

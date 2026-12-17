@@ -1,111 +1,29 @@
 package game
 
 import (
-	"bytes"
-	"compress/gzip"
-	"context"
-	"crypto/sha256"
-	"embed"
-	"encoding/hex"
 	"fmt"
-	"io/fs"
 	"log"
-	"mime"
-	"net"
 	"net/http"
-	"os"
-	"path"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/starfederation/datastar-go/datastar"
 )
 
-//go:embed static
-var staticFS embed.FS
-
 var room = NewRoom()
 
-// indexHTML is the static shell page, rendered once.
-var indexHTML = func() []byte {
-	var b bytes.Buffer
-	if err := Index().Render(context.Background(), &b); err != nil {
-		panic(err)
-	}
-	return b.Bytes()
-}()
-
-// asset is an embedded static file with its ETag and a gzip copy, both built at startup.
-type asset struct {
-	body, gz []byte
-	etag, ct string
+// Who is the signed-in person behind a request. Token identifies their seat,
+// Name is the name they join with, and Level is their level step (0 to 14).
+type Who struct {
+	Token, Name string
+	Level       int
 }
 
-func loadAssets() map[string]*asset {
-	out := map[string]*asset{}
-	err := fs.WalkDir(staticFS, "static", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		b, _ := staticFS.ReadFile(p)
-		sum := sha256.Sum256(b)
-		a := &asset{body: b, etag: `"` + hex.EncodeToString(sum[:8]) + `"`, ct: mime.TypeByExtension(path.Ext(p))}
-		if !strings.HasSuffix(p, ".woff2") {
-			var gz bytes.Buffer
-			zw, _ := gzip.NewWriterLevel(&gz, gzip.BestCompression)
-			_, _ = zw.Write(b) // writes to a bytes.Buffer cannot fail
-			_ = zw.Close()
-			a.gz = gz.Bytes()
-		}
-		out["/"+p] = a
-		return nil
-	})
-	if err != nil {
-		panic(err) // the embedded files are fixed at build time
-	}
-	return out
-}
-
-// serveStatic answers with an ETag so repeat visits cost a 304, and gzip where it helps.
-func serveStatic(assets map[string]*asset) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		a := assets[r.URL.Path]
-		if a == nil {
-			http.NotFound(w, r)
-			return
-		}
-		h := w.Header()
-		h.Set("Cache-Control", "no-cache")
-		h.Set("ETag", a.etag)
-		h.Set("Vary", "Accept-Encoding")
-		if r.Header.Get("If-None-Match") == a.etag {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		h.Set("Content-Type", a.ct)
-		body := a.body
-		if a.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-			h.Set("Content-Encoding", "gzip")
-			body = a.gz
-		}
-		h.Set("Content-Length", strconv.Itoa(len(body)))
-		_, _ = w.Write(body)
-	}
-}
-
-// sig holds the signals the browser sends with each request. Pid is the player's private token.
-type sig struct {
-	Pid  string `json:"pid"`
-	Name string `json:"_name"`
-	Pass string `json:"_pass"`
-	Text string `json:"_text"`
-}
-
-func readSig(r *http.Request) sig {
-	var s sig
-	_ = datastar.ReadSignals(r, &s) // bad input leaves s empty, and an empty pid is rejected
-	return s
+// SetMaxGames caps the stories started per hour.
+func SetMaxGames(n int) {
+	room.mu.Lock()
+	defer room.mu.Unlock()
+	room.MaxGames = n
 }
 
 func logf(f string, a ...any) {
@@ -113,46 +31,80 @@ func logf(f string, a ...any) {
 	room.addLog(fmt.Sprintf(f, a...))
 }
 
-func index(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
-		http.NotFound(w, r)
-		return
+// Mount adds the game's stream and actions under /story. who identifies the
+// signed-in person. saveLevel stores a level the player picks in the lobby.
+func Mount(mux *http.ServeMux, who func(*http.Request) (Who, bool), saveLevel func(*http.Request, int)) {
+	mux.HandleFunc("GET /story/stream", func(w http.ResponseWriter, r *http.Request) {
+		if u, ok := who(r); ok {
+			stream(w, r, u)
+		} else {
+			http.Error(w, "sign in", http.StatusUnauthorized)
+		}
+	})
+	post := func(path string, fn func(u Who, r *http.Request)) {
+		mux.HandleFunc("POST /story/"+path, func(w http.ResponseWriter, r *http.Request) {
+			u, ok := who(r)
+			if !ok {
+				http.Error(w, "sign in", http.StatusUnauthorized)
+				return
+			}
+			fn(u, r)
+			datastar.NewSSE(w, r)
+		})
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(indexHTML)
+	tok := func(fn func(t string, r *http.Request)) func(Who, *http.Request) {
+		return func(u Who, r *http.Request) { fn(u.Token, r) }
+	}
+	post("join", func(u Who, r *http.Request) { room.Join(u.Token, u.Name) })
+	post("level", func(u Who, r *http.Request) {
+		if lv := qint(r, "lv"); lv >= 0 && lv <= 14 {
+			room.SetLevel(u.Token, lv)
+			saveLevel(r, lv)
+		}
+	})
+	post("solo", tok(func(t string, r *http.Request) { room.SetSolo(t, r.URL.Query().Get("on") == "1") }))
+	post("mode", tok(func(t string, r *http.Request) { room.SetMode(t, r.URL.Query().Get("m")) }))
+	post("point", tok(func(t string, r *http.Request) { room.SetPoint(t, r.URL.Query().Get("id")) }))
+	post("tab", tok(func(t string, r *http.Request) { room.SetTab(t, r.URL.Query().Get("l")) }))
+	post("write", tok(func(t string, r *http.Request) {
+		var s struct {
+			Text string `json:"_text"`
+		}
+		_ = datastar.ReadSignals(r, &s) // bad input leaves the answer empty, which Write ignores
+		room.Write(t, s.Text)
+	}))
+	post("report", tok(func(t string, _ *http.Request) { room.Report(t) }))
+	post("ready", tok(func(t string, _ *http.Request) { room.ToggleReady(t) }))
+	post("leave", tok(func(t string, _ *http.Request) { room.Leave(t) }))
+	post("abort", tok(func(t string, _ *http.Request) { room.Abort(t) }))
+	post("kick", tok(func(t string, r *http.Request) { room.Kick(t, r.URL.Query().Get("id")) }))
+	post("brief", tok(func(t string, r *http.Request) { room.SetStep(t, qint(r, "d")) }))
+	post("toggle", tok(func(t string, r *http.Request) { room.Toggle(t, r.URL.Query().Get("k")) }))
+	post("furi", tok(func(t string, _ *http.Request) { room.ToggleFuri(t) }))
+	post("startnow", tok(func(t string, _ *http.Request) { room.StartNow(t) }))
+	post("skip", tok(func(t string, _ *http.Request) { room.Skip(t) }))
+	post("begin", tok(func(t string, _ *http.Request) { room.Begin(t) }))
+	post("place", tok(func(t string, r *http.Request) { room.Place(t, qint(r, "c")) }))
+	post("unplace", tok(func(t string, r *http.Request) { room.Unplace(t, qint(r, "c")) }))
+	post("confirm", tok(func(t string, _ *http.Request) { room.Confirm(t) }))
+	post("readdone", tok(func(t string, _ *http.Request) { room.ReadDone(t) }))
+	post("answer", tok(func(t string, r *http.Request) { room.Answer(t, qint(r, "o")) }))
+	post("next", tok(func(t string, _ *http.Request) { room.Next(t) }))
+	post("reset", func(Who, *http.Request) { room.Reset() })
 }
 
-// clientIP prefers the first X-Forwarded-For entry, which the portal proxy sets.
-func clientIP(r *http.Request) string {
-	if f := r.Header.Get("X-Forwarded-For"); f != "" {
-		return strings.TrimSpace(strings.Split(f, ",")[0])
-	}
-	h, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return h
-}
-
-func validToken(t string) bool { return len(t) >= 16 && len(t) <= 64 }
-
-func stream(w http.ResponseWriter, r *http.Request) {
-	tok := readSig(r).Pid
-	if !validToken(tok) {
-		http.Error(w, "bad id", http.StatusBadRequest)
-		return
-	}
+func stream(w http.ResponseWriter, r *http.Request, u Who) {
+	room.seedLevel(u.Token, u.Level)
 	sse := datastar.NewSSE(w, r, datastar.WithCompression(datastar.WithBrotli(datastar.WithBrotliLevel(4)), datastar.WithGzip()))
 	ch := make(chan struct{}, 1)
-	room.connect(tok, ch)
-	defer room.disconnect(tok, ch) //nolint:contextcheck // the room outlives any one request, so its goroutines must not use the request context
+	room.connect(u.Token, ch)
+	defer room.disconnect(u.Token, ch) //nolint:contextcheck // the room outlives any one request, so its goroutines must not use the request context
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()
 	// send patches the page only when this viewer's HTML changed since the last frame.
 	var last string
 	send := func(force bool) bool { //nolint:contextcheck // rendering only builds a string and needs no cancellation
-		v := room.View(tok)
+		v := room.View(u.Token)
 		if v == last && !force {
 			return true
 		}
@@ -179,75 +131,10 @@ func stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func act(fn func(tok string, r *http.Request, s sig)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		s := readSig(r)
-		if !validToken(s.Pid) {
-			http.Error(w, "bad id", http.StatusBadRequest)
-			return
-		}
-		fn(s.Pid, r, s)
-		datastar.NewSSE(w, r)
-	}
-}
-
 func qint(r *http.Request, k string) int {
 	n, err := strconv.Atoi(r.URL.Query().Get(k))
 	if err != nil {
 		return -1
 	}
 	return n
-}
-
-func newMux() *http.ServeMux {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /static/", serveStatic(loadAssets()))
-	mux.HandleFunc("GET /{$}", index)
-	mux.HandleFunc("GET /stream", stream)
-	post := func(path string, fn func(tok string, r *http.Request, s sig)) { mux.HandleFunc("POST "+path, act(fn)) }
-	post("/unlock", func(t string, r *http.Request, s sig) { room.Unlock(t, clientIP(r), s.Pass) })
-	post("/join", func(t string, r *http.Request, s sig) { room.Join(t, s.Name) })
-	post("/level", func(t string, r *http.Request, s sig) { room.SetLevel(t, qint(r, "lv")) })
-	post("/solo", func(t string, r *http.Request, s sig) { room.SetSolo(t, r.URL.Query().Get("on") == "1") })
-	post("/mode", func(t string, r *http.Request, s sig) { room.SetMode(t, r.URL.Query().Get("m")) })
-	post("/point", func(t string, r *http.Request, s sig) { room.SetPoint(t, r.URL.Query().Get("id")) })
-	post("/tab", func(t string, r *http.Request, s sig) { room.SetTab(t, r.URL.Query().Get("l")) })
-	post("/write", func(t string, r *http.Request, s sig) { room.Write(t, s.Text) })
-	post("/report", func(t string, r *http.Request, s sig) { room.Report(t) })
-	post("/ready", func(t string, r *http.Request, s sig) { room.ToggleReady(t) })
-	post("/leave", func(t string, r *http.Request, s sig) { room.Leave(t) })
-	post("/abort", func(t string, r *http.Request, s sig) { room.Abort(t) })
-	post("/kick", func(t string, r *http.Request, s sig) { room.Kick(t, r.URL.Query().Get("id")) })
-	post("/brief", func(t string, r *http.Request, s sig) { room.SetStep(t, qint(r, "d")) })
-	post("/toggle", func(t string, r *http.Request, s sig) { room.Toggle(t, r.URL.Query().Get("k")) })
-	post("/furi", func(t string, r *http.Request, s sig) { room.ToggleFuri(t) })
-	post("/startnow", func(t string, r *http.Request, s sig) { room.StartNow(t) })
-	post("/skip", func(t string, r *http.Request, s sig) { room.Skip(t) })
-	post("/begin", func(t string, r *http.Request, s sig) { room.Begin(t) })
-	post("/place", func(t string, r *http.Request, s sig) { room.Place(t, qint(r, "c")) })
-	post("/unplace", func(t string, r *http.Request, s sig) { room.Unplace(t, qint(r, "c")) })
-	post("/confirm", func(t string, r *http.Request, s sig) { room.Confirm(t) })
-	post("/readdone", func(t string, r *http.Request, s sig) { room.ReadDone(t) })
-	post("/answer", func(t string, r *http.Request, s sig) { room.Answer(t, qint(r, "o")) })
-	post("/next", func(t string, r *http.Request, s sig) { room.Next(t) })
-	post("/reset", func(t string, r *http.Request, s sig) { room.Reset() })
-	return mux
-}
-
-// Main runs the story game on its own.
-func Main() {
-	room.Pass = os.Getenv("ROOM_PASSPHRASE")
-	if n, err := strconv.Atoi(os.Getenv("MAX_GAMES_PER_HOUR")); err == nil && n > 0 {
-		room.MaxGames = n
-	}
-	port := envOr("PORT", "8080")
-	if llm.key == "" {
-		log.Printf("no usable LLM key (%s): using the offline mock story", llm.keyEnv)
-	} else {
-		log.Printf("%s: models %v, judge %v", llm.name, models, judgeOn)
-	}
-	if room.Pass == "" {
-		log.Println("ROOM_PASSPHRASE not set: anyone with the link can join")
-	}
-	log.Fatal(http.ListenAndServe(":"+port, newMux()))
 }

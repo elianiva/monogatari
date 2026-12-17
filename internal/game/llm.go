@@ -643,3 +643,22 @@ func genScript(ctx context.Context, plan *Plan, ps []PlayerInfo, done func(i int
 	}
 	wg.Wait()
 }
+
+// UseGeminiKey makes the story writer use Gemini with the dashboard's key when
+// the environment names no provider and no key. Call it before serving.
+func UseGeminiKey(key string) {
+	if key == "" || llm.key != "" || os.Getenv("LLM_PROVIDER") != "" {
+		return
+	}
+	_ = os.Setenv("GEMINI_API_KEY", key) // only fails for an invalid name
+	llm = pickAdapter()
+	models = splitModels(os.Getenv("MODELS"), llm.defaultModel)
+}
+
+// Describe names the story writer's provider and models, for the startup log.
+func Describe() string {
+	if llm.key == "" {
+		return fmt.Sprintf("no usable LLM key (%s): using the offline mock story", llm.keyEnv)
+	}
+	return fmt.Sprintf("%s: models %v, judge %v", llm.name, models, judgeOn)
+}

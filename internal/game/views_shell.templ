@@ -1,29 +1,5 @@
 package game
 
-templ Index() {
-	<!DOCTYPE html>
-	<html lang="en">
-		<head>
-			<meta charset="utf-8"/>
-			<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
-			<meta name="theme-color" content="#58cc02"/>
-			<title>Monogatari</title>
-			<link rel="preconnect" href="https://fonts.googleapis.com"/>
-			<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-			<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'"/>
-			<link rel="stylesheet" href="/static/style.css"/>
-			<link rel="modulepreload" href="/static/datastar.js"/>
-			<link rel="preload" href="/static/fonts/rubik-latin.woff2" as="font" type="font/woff2" crossorigin/>
-			@PidScript()
-			<script type="module" src="/static/datastar.js"></script>
-		</head>
-		<body data-signals="{_name:'',_pass:'',pid:window.PID,_guide:false,_menu:false,_text:''}" data-init="@get('/stream',{openWhenHidden:true})">
-			<main id="app"></main>
-			@Guide()
-		</body>
-	</html>
-}
-
 templ Guide() {
 	<div class="guide" style="display:none" data-show="$_guide" role="dialog" aria-modal="true" aria-label="How to play">
 		<div class="guide-card">
@@ -66,12 +42,11 @@ templ GuideItem(icon, title, text string) {
 
 templ Shell(v V) {
 	{{ nofg := v.R.hideFuri[v.Token] }}
-	<main id="app" class={ "mood-" + v.mood(), templ.KV("nofg", nofg) }>
+	<main id="app" class={ "mg", "mood-" + v.mood(), templ.KV("nofg", nofg) }>
 		<div class="shell">
 			<header class="top">
+				<button class={ "hbtn", templ.KV("dim", nofg) } lang="ja" aria-label="Show or hide furigana" title="Show or hide furigana" data-on:click="@post('/story/furi')">ふ</button>
 				<button class="hbtn" aria-label="Menu" title="Menu" data-on:click="$_menu=true">☰</button>
-				<div class="logo"><span class="mark" lang="ja">物語</span> monogatari</div>
-				<button class={ "hbtn", templ.KV("dim", nofg) } lang="ja" aria-label="Show or hide furigana" title="Show or hide furigana" data-on:click="@post('/furi')">ふ</button>
 			</header>
 			@Menu(v, nofg)
 			{ children... }
@@ -89,7 +64,7 @@ templ Menu(v V, nofg bool) {
 			</div>
 			<div class="menu-list">
 				<button class="menu-item" data-on:click="$_menu=false;$_guide=true"><span>❓</span>How to play</button>
-				<button class="menu-item" data-on:click="@post('/furi')">
+				<button class="menu-item" data-on:click="@post('/story/furi')">
 					<span lang="ja">ふ</span>
 					if nofg {
 						Show furigana
@@ -98,16 +73,16 @@ templ Menu(v V, nofg bool) {
 					}
 				</button>
 				if ph == "finished" {
-					<button class="menu-item" data-on:click="$_menu=false;@post('/reset')"><span>🔁</span>Play again</button>
+					<button class="menu-item" data-on:click="$_menu=false;@post('/story/reset')"><span>🔁</span>Play again</button>
 				}
 				if v.Me != nil && ph == "lobby" {
-					<button class="menu-item danger" data-on:click="$_menu=false;@post('/leave')"><span>🚪</span>Leave lobby</button>
+					<button class="menu-item danger" data-on:click="$_menu=false;@post('/story/leave')"><span>🚪</span>Leave lobby</button>
 				}
 				if v.Me != nil && (ph == "generating" || ph == "briefing" || ph == "playing") {
-					<button class="menu-item danger" data-on:click="$_menu=false;confirm('Leave the game? Your turns will be played for you.') && @post('/leave')"><span>🚪</span>Leave game</button>
+					<button class="menu-item danger" data-on:click="$_menu=false;confirm('Leave the game? Your turns will be played for you.') && @post('/story/leave')"><span>🚪</span>Leave game</button>
 				}
 				if v.isHost() && (ph == "generating" || ph == "briefing" || ph == "playing") {
-					<button class="menu-item danger" data-on:click="$_menu=false;confirm('End the game for everyone?') && @post('/abort')"><span>⏹️</span>End game for everyone</button>
+					<button class="menu-item danger" data-on:click="$_menu=false;confirm('End the game for everyone?') && @post('/story/abort')"><span>⏹️</span>End game for everyone</button>
 				}
 			</div>
 		</div>
@@ -116,9 +91,7 @@ templ Menu(v V, nofg bool) {
 
 templ Root(v V) {
 	@Shell(v) {
-		if !v.R.allowed(v.Token) {
-			@Gate(v)
-		} else if v.Me == nil {
+		if v.Me == nil {
 			@Outsider(v)
 		} else if v.R.Phase == "lobby" {
 			@LobbyView(v)
@@ -134,18 +107,6 @@ templ Root(v V) {
 			@FinishedView(v)
 		}
 	}
-}
-
-templ Gate(v V) {
-	<div class="card pop">
-		<h1>Enter the passphrase</h1>
-		<input class="input" type="password" data-bind:_pass placeholder="Passphrase" autocomplete="off" aria-label="Room passphrase" data-on:keydown.enter="$_pass && @post('/unlock',{filterSignals:{include:/^(pid|_pass)$/,exclude:/(?!)/}})"/>
-		<button class="btn green" data-on:click="$_pass && @post('/unlock',{filterSignals:{include:/^(pid|_pass)$/,exclude:/(?!)/}})">Unlock</button>
-		if msg := v.R.joinErr[v.Token]; msg != "" {
-			<p class="err center" role="alert">{ msg }</p>
-		}
-		<button class="btn ghost" data-on:click="$_guide=true">How to play</button>
-	</div>
 }
 
 templ Outsider(v V) {

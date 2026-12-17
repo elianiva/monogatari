@@ -5,13 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"monogatari/internal/store"
 	"strings"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 	"google.golang.org/genai"
-
-	"monogatari/internal/store"
 )
 
 // Pause puts the lesson on a break. Sensei stops talking, no mic opens, and
