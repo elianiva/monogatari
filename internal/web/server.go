@@ -37,6 +37,7 @@ var staticFS embed.FS
 type Server struct {
 	store      *store.Store
 	engine     *tutor.Engine
+	story      *game.Room
 	password   string
 	passphrase string // students must enter it to sign in, when set
 	secret     []byte
@@ -53,7 +54,7 @@ func levelGroups() [][]string {
 }
 
 // New builds the dashboard. A non-empty passphrase is asked of students when they sign in.
-func New(st *store.Store, eng *tutor.Engine, adminPassword, passphrase string) (*Server, error) {
+func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword, passphrase string) (*Server, error) {
 	secret, err := sessionSecret(st)
 	if err != nil {
 		return nil, err
@@ -85,7 +86,7 @@ func New(st *store.Store, eng *tutor.Engine, adminPassword, passphrase string) (
 	if err != nil {
 		return nil, err
 	}
-	return &Server{store: st, engine: eng, password: adminPassword, passphrase: passphrase, secret: secret, tmpl: tmpl, fails: map[string][]time.Time{}}, nil
+	return &Server{store: st, engine: eng, story: story, password: adminPassword, passphrase: passphrase, secret: secret, tmpl: tmpl, fails: map[string][]time.Time{}}, nil
 }
 
 // staticVersion hashes the embedded static files.
@@ -125,7 +126,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /{$}", s.auth(false, s.roomPage))
 	mux.HandleFunc("GET /story", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) { s.render(w, "story", v, nil) }))
-	game.Mount(mux, s.player, s.savePlayerLevel)
+	s.story.Mount(mux, s.player, s.savePlayerLevel)
 	mux.HandleFunc("GET /sse/room", s.auth(false, s.roomStream))
 	mux.HandleFunc("GET /profile", s.auth(false, s.profilePage))
 	mux.HandleFunc("POST /api/turn/done", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) {

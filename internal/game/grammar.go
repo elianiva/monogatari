@@ -222,16 +222,17 @@ type exStore struct {
 	mu      sync.Mutex
 	pools   map[string]*pool
 	filling map[string]bool
+	logf    func(string, ...any)
 }
 
-func newExStore(dir string) *exStore {
+func newExStore(dir string, logf func(string, ...any)) *exStore {
 	if dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // a cache of public questions
 			logf("question cache disabled: %v", err)
 			dir = ""
 		}
 	}
-	return &exStore{dir: dir, pools: map[string]*pool{}, filling: map[string]bool{}}
+	return &exStore{dir: dir, pools: map[string]*pool{}, filling: map[string]bool{}, logf: logf}
 }
 
 // get returns the pool for a point. Callers hold s.mu.
@@ -259,11 +260,11 @@ func (s *exStore) save(id string) {
 	b, _ := json.Marshal(s.pools[id])
 	tmp := filepath.Join(s.dir, id+".json.tmp")
 	if err := os.WriteFile(tmp, b, 0o644); err != nil { //nolint:gosec // a cache of public questions
-		logf("question cache: %v", err)
+		s.logf("question cache: %v", err)
 		return
 	}
 	if err := os.Rename(tmp, filepath.Join(s.dir, id+".json")); err != nil {
-		logf("question cache: %v", err)
+		s.logf("question cache: %v", err)
 	}
 }
 
@@ -298,22 +299,20 @@ func (s *exStore) remove(id, exID string) {
 	s.save(id)
 }
 
-var exCache = newExStore(envOr("GRAMMAR_CACHE_DIR", "data/grammar"))
-
 // questionsFor returns n questions of one kind for a point, in random order. It generates only
 // when the pool is too small. After the game starts, a background call tops the pool up so later
 // games see new questions.
-func questionsFor(ctx context.Context, g *Grammar, level, kind string, n int) ([]*Exercise, error) {
-	if llm.key == "" {
+func (w *writer) questionsFor(ctx context.Context, g *Grammar, level, kind string, n int) ([]*Exercise, error) {
+	if w.offline() {
 		return mockExercises(kind, n), nil
 	}
 	pid := poolID(g, level)
-	have := exCache.list(pid, kind)
+	have := w.cache.list(pid, kind)
 	if len(have) < n {
-		if err := fillPool(ctx, g, level, kind, n-len(have)); err != nil && len(have) == 0 {
+		if err := w.fillPool(ctx, g, level, kind, n-len(have)); err != nil && len(have) == 0 {
 			return nil, err
 		}
-		have = exCache.list(pid, kind)
+		have = w.cache.list(pid, kind)
 	}
 	if len(have) == 0 {
 		return nil, errors.New("no questions could be written")
@@ -326,31 +325,31 @@ func questionsFor(ctx context.Context, g *Grammar, level, kind string, n int) ([
 }
 
 // topUp fills a point's pool toward its target in the background. One run per point and kind at a time.
-func topUp(g *Grammar, level, kind string) {
+func (w *writer) topUp(g *Grammar, level, kind string) {
 	target := poolChoice
 	if kind == "write" {
 		target = poolWrite
 	}
 	pid := poolID(g, level)
 	key := pid + "/" + kind
-	exCache.mu.Lock()
-	if exCache.filling[key] {
-		exCache.mu.Unlock()
+	w.cache.mu.Lock()
+	if w.cache.filling[key] {
+		w.cache.mu.Unlock()
 		return
 	}
-	exCache.filling[key] = true
-	exCache.mu.Unlock()
+	w.cache.filling[key] = true
+	w.cache.mu.Unlock()
 	go func() {
 		defer func() {
-			exCache.mu.Lock()
-			delete(exCache.filling, key)
-			exCache.mu.Unlock()
+			w.cache.mu.Lock()
+			delete(w.cache.filling, key)
+			w.cache.mu.Unlock()
 		}()
-		if need := target - len(exCache.list(pid, kind)); need > 0 {
+		if need := target - len(w.cache.list(pid, kind)); need > 0 {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
-			if err := fillPool(ctx, g, level, kind, need); err != nil {
-				logf("top up %s %s: %v", g.Pattern, kind, err)
+			if err := w.fillPool(ctx, g, level, kind, need); err != nil {
+				w.logf("top up %s %s: %v", g.Pattern, kind, err)
 			}
 		}
 	}()
@@ -361,11 +360,11 @@ type exBatch struct {
 }
 
 // fillPool asks the model for questions, checks each one, and stores the ones that pass.
-func fillPool(ctx context.Context, g *Grammar, level, kind string, need int) error {
+func (w *writer) fillPool(ctx context.Context, g *Grammar, level, kind string, need int) error {
 	pid := poolID(g, level)
 	batch := min(max(need, 4), 8)
 	var existing []string
-	for _, e := range exCache.list(pid, kind) {
+	for _, e := range w.cache.list(pid, kind) {
 		existing = append(existing, strings.TrimSpace(e.Sentence+e.Stem))
 	}
 	prompt, err := render("grammar_"+kind+".txt", map[string]any{
@@ -374,7 +373,7 @@ func fillPool(ctx context.Context, g *Grammar, level, kind string, need int) err
 	if err != nil {
 		return err
 	}
-	res, err := generate(ctx, "grammar "+kind, prompt, func(r *exBatch) error {
+	res, err := generate(ctx, w, "grammar "+kind, prompt, func(r *exBatch) error {
 		var good []*Exercise
 		var last error
 		for _, e := range r.Items {
@@ -410,8 +409,8 @@ func fillPool(ctx context.Context, g *Grammar, level, kind string, need int) err
 		go func() {
 			defer wg.Done()
 			if kind == "choice" {
-				if err := verifyChoice(ctx, g, e); err != nil {
-					logf("question rejected: %v", err)
+				if err := w.verifyChoice(ctx, g, e); err != nil {
+					w.logf("question rejected: %v", err)
 					return
 				}
 			}
@@ -424,8 +423,8 @@ func fillPool(ctx context.Context, g *Grammar, level, kind string, need int) err
 	for _, e := range keep {
 		e.Level = level
 	}
-	exCache.add(pid, kind, keep)
-	logf("grammar %s: stored %d/%d %s questions", g.Pattern, len(keep), len(res.Items), kind)
+	w.cache.add(pid, kind, keep)
+	w.logf("grammar %s: stored %d/%d %s questions", g.Pattern, len(keep), len(res.Items), kind)
 	if len(keep) == 0 {
 		return errors.New("every question was rejected by the reviewer")
 	}
@@ -434,17 +433,17 @@ func fillPool(ctx context.Context, g *Grammar, level, kind string, need int) err
 
 // verifyChoice asks a second call which options make a correct sentence. The question is kept only
 // when exactly the marked option does. If the review itself fails, the question is kept.
-func verifyChoice(ctx context.Context, g *Grammar, e *Exercise) error {
-	if !judgeOn {
+func (w *writer) verifyChoice(ctx context.Context, g *Grammar, e *Exercise) error {
+	if !w.judge {
 		return nil
 	}
 	prompt, err := render("grammar_check.txt", map[string]any{"G": g, "E": e})
 	if err != nil {
 		return nil //nolint:nilerr // a broken review prompt must not reject a question that passed the checks
 	}
-	txt, err := llm.chatAuto(ctx, models[0], []map[string]string{{"role": "user", "content": prompt}})
+	txt, err := w.chatAuto(ctx, w.models[0], []map[string]string{{"role": "user", "content": prompt}})
 	if err != nil {
-		logf("question review skipped: %v", err)
+		w.logf("question review skipped: %v", err)
 		return nil
 	}
 	var v struct {
@@ -465,8 +464,8 @@ func verifyChoice(ctx context.Context, g *Grammar, e *Exercise) error {
 }
 
 // judgeWrite asks a model whether the player finished the sentence correctly with the grammar point.
-func judgeWrite(ctx context.Context, g *Grammar, e *Exercise, answer string) *Verdict {
-	if llm.key == "" {
+func (w *writer) judgeWrite(ctx context.Context, g *Grammar, e *Exercise, answer string) *Verdict {
+	if w.offline() {
 		return &Verdict{OK: true, Feedback: "Offline mock: your answer was not checked. Compare it with the model answer."}
 	}
 	unchecked := &Verdict{Feedback: "No one could check this answer. Compare it with the model answer."}
@@ -476,7 +475,7 @@ func judgeWrite(ctx context.Context, g *Grammar, e *Exercise, answer string) *Ve
 	}
 	var last error
 	for attempt := range 2 {
-		txt, err := llm.chatAuto(ctx, models[attempt%len(models)], []map[string]string{{"role": "user", "content": prompt}})
+		txt, err := w.chatAuto(ctx, w.models[attempt%len(w.models)], []map[string]string{{"role": "user", "content": prompt}})
 		if err != nil {
 			last = err
 			continue
@@ -489,7 +488,7 @@ func judgeWrite(ctx context.Context, g *Grammar, e *Exercise, answer string) *Ve
 		v.Checked = true
 		return &v
 	}
-	logf("write judge failed: %v", last)
+	w.logf("write judge failed: %v", last)
 	return unchecked
 }
 

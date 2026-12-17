@@ -1,22 +1,18 @@
 package game
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-// TestMain runs every test offline, so none of them calls a real model.
-func TestMain(m *testing.M) {
-	llm.key = ""
-	os.Exit(m.Run())
-}
+// newRoom returns a room with no story writer key, so no test calls a real model.
+func newRoom() *Room { return New(Config{}) }
 
 // playingRoom builds a room in the playing phase with mock lines and n connected players.
 func playingRoom(n int) (*Room, []string) {
-	r := NewRoom()
+	r := newRoom()
 	var toks []string
 	var infos []PlayerInfo
 	for i := range n {
@@ -108,7 +104,7 @@ func TestAutoPlayEarnsNoStar(t *testing.T) {
 }
 
 func TestReadyVoteResets(t *testing.T) {
-	r := NewRoom()
+	r := newRoom()
 	r.Join(strings.Repeat("a", 20), "A")
 	r.Join(strings.Repeat("b", 20), "B")
 	r.streams[strings.Repeat("a", 20)] = 1
@@ -129,7 +125,7 @@ func TestReadyVoteResets(t *testing.T) {
 }
 
 func TestKick(t *testing.T) {
-	r := NewRoom()
+	r := newRoom()
 	a, b := strings.Repeat("a", 20), strings.Repeat("b", 20)
 	r.Join(a, "A")
 	r.Join(b, "B")
@@ -145,7 +141,7 @@ func TestKick(t *testing.T) {
 }
 
 func TestGameStartCap(t *testing.T) {
-	r := NewRoom()
+	r := newRoom()
 	r.MaxGames = 0
 	a, b := strings.Repeat("a", 20), strings.Repeat("b", 20)
 	r.Join(a, "A")
@@ -192,7 +188,7 @@ func TestFinishedPage(t *testing.T) {
 }
 
 func TestSoloStartsAlone(t *testing.T) {
-	r := NewRoom()
+	r := newRoom()
 	a, b := strings.Repeat("a", 20), strings.Repeat("b", 20)
 	r.Join(a, "A")
 	r.streams[a] = 1
@@ -207,7 +203,7 @@ func TestSoloStartsAlone(t *testing.T) {
 		t.Fatalf("solo player did not start: %s", r.Phase)
 	}
 
-	r2 := NewRoom()
+	r2 := newRoom()
 	r2.Join(a, "A")
 	r2.SetSolo(a, true)
 	r2.Join(b, "B")
@@ -259,7 +255,7 @@ func TestGrammarGameFlow(t *testing.T) {
 	if len(grammarPoints) < 800 {
 		t.Fatalf("only %d grammar points", len(grammarPoints))
 	}
-	r := NewRoom()
+	r := newRoom()
 	tok := strings.Repeat("a", 20)
 	r.Join(tok, "P1")
 	r.streams[tok] = 1

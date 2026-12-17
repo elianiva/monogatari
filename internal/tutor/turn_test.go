@@ -1,6 +1,7 @@
 package tutor
 
 import (
+	"log/slog"
 	"math"
 	"monogatari/internal/store"
 	"path/filepath"
@@ -29,7 +30,7 @@ func newTurnRig(t *testing.T) *turnRig {
 	if err := st.Set(map[string]string{"silence_ms": "300"}); err != nil {
 		t.Fatal(err)
 	}
-	e := New(st)
+	e := New(st, slog.LevelInfo)
 	e.decoders = map[snowflake.ID]*opus.Decoder{}
 	e.heard = map[snowflake.ID]time.Time{}
 	e.loudRun = map[snowflake.ID]int{}

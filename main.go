@@ -15,7 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -46,17 +46,20 @@ func run() error {
 		}
 	}
 
-	eng := tutor.New(st)
+	logLevel := slog.LevelInfo
+	if strings.EqualFold(os.Getenv("SENSEI_LOG"), "debug") {
+		logLevel = slog.LevelDebug
+	}
+	eng := tutor.New(st, logLevel)
 	slog.SetDefault(eng.Logger())
 
 	// The story writer falls back to the Gemini key saved in the dashboard.
+	storyCfg := game.ConfigFromEnv(os.Getenv)
 	if set, err := st.Settings(); err == nil {
-		game.UseGeminiKey(set.GeminiKey)
+		storyCfg.UseGeminiKey(set.GeminiKey)
 	}
-	slog.Info("story writer", "llm", game.Describe())
-	if n, err := strconv.Atoi(os.Getenv("MAX_GAMES_PER_HOUR")); err == nil && n > 0 {
-		game.SetMaxGames(n)
-	}
+	story := game.New(storyCfg)
+	slog.Info("story writer", "llm", story.Writer())
 
 	password := os.Getenv("ADMIN_PASSWORD")
 	if password == "" {
@@ -70,7 +73,7 @@ func run() error {
 		slog.Warn("ROOM_PASSPHRASE is not set: anyone with the link can sign in as a student")
 	}
 
-	srv, err := web.New(st, eng, password, passphrase)
+	srv, err := web.New(st, eng, story, password, passphrase)
 	if err != nil {
 		return fmt.Errorf("load templates: %w", err)
 	}

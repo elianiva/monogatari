@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"log/slog"
+	"monogatari/internal/game"
 	"monogatari/internal/store"
 	"monogatari/internal/tutor"
 	"net/http"
@@ -18,7 +20,7 @@ func newTestServer(t *testing.T, passphrase string) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	srv, err := New(st, tutor.New(st), "admin-pass", passphrase)
+	srv, err := New(st, tutor.New(st, slog.LevelInfo), game.New(game.Config{}), "admin-pass", passphrase)
 	if err != nil {
 		t.Fatal(err)
 	}

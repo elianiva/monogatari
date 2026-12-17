@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"maps"
 	mrand "math/rand"
 	"slices"
@@ -76,14 +77,32 @@ type Room struct {
 	logMu sync.Mutex
 	Logs  []string
 	logT0 time.Time
+
+	w *writer
 }
 
-func NewRoom() *Room {
-	return &Room{
+// New returns the story room, in the lobby. The game has one room per process.
+func New(c Config) *Room {
+	r := &Room{
 		Phase: "lobby", Pick: -1, MaxGames: 10, Mode: "story", Reports: map[string]bool{},
 		subs: map[chan struct{}]struct{}{}, streams: map[string]int{}, prefs: map[string]int{},
 		joinErr: map[string]string{}, hideFuri: map[string]bool{},
 	}
+	if c.MaxGamesPerHour > 0 {
+		r.MaxGames = c.MaxGamesPerHour
+	}
+	r.w = newWriter(c, r.logf)
+	return r
+}
+
+// Writer names the story writer's provider and models, for the startup log.
+func (r *Room) Writer() string { return r.w.describe() }
+
+// logf writes a line to the process log and to the game's own log.
+func (r *Room) logf(format string, a ...any) {
+	msg := fmt.Sprintf(format, a...)
+	slog.Info(msg, "component", "story")
+	r.addLog(msg)
 }
 
 func randHex(n int) string {
@@ -505,8 +524,8 @@ func (r *Room) generate(ps []PlayerInfo, gen int) {
 		r.cancelGen = cancel
 	}
 	r.mu.Unlock()
-	logf("generating story: %d players, %d lines", len(ps), n)
-	plan, err := genPlan(ctx, ps, n)
+	r.logf("generating story: %d players, %d lines", len(ps), n)
+	plan, err := r.w.genPlan(ctx, ps, n)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if gen != r.genID {
@@ -514,14 +533,14 @@ func (r *Room) generate(ps []PlayerInfo, gen int) {
 		return
 	}
 	if err != nil {
-		logf("plan failed: %v", err)
+		r.logf("plan failed: %v", err)
 		cancel()
 		r.Phase, r.Err = "lobby", "Story generation failed: "+err.Error()
 		r.clearReady()
 		r.notify()
 		return
 	}
-	logf("plan ready: %q", plan.Scenario.Title)
+	r.logf("plan ready: %q", plan.Scenario.Title)
 	r.Plan = plan
 	r.Lines = make([]*LineState, n)
 	for i := range r.Lines {
@@ -533,7 +552,7 @@ func (r *Room) generate(ps []PlayerInfo, gen int) {
 		defer cancel()
 		t := time.Now()
 		var ok int
-		genScript(ctx, plan, ps, func(i int, d *LineData) {
+		r.w.genScript(ctx, plan, ps, func(i int, d *LineData) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			if gen != r.genID {
@@ -547,11 +566,11 @@ func (r *Room) generate(ps []PlayerInfo, gen int) {
 			} else {
 				ok++
 				r.Lines[i].Status, r.Lines[i].Data = "ready", d
-				logf("line %d %s: %s", i, plan.Characters[plan.LinePlan[i].Player].Name, sentence(d, identity(len(d.Chunks))))
+				r.logf("line %d %s: %s", i, plan.Characters[plan.LinePlan[i].Player].Name, sentence(d, identity(len(d.Chunks))))
 			}
 			r.notify()
 		})
-		logf("script ready: %d/%d lines (%.1fs)", ok, n, time.Since(t).Seconds())
+		r.logf("script ready: %d/%d lines (%.1fs)", ok, n, time.Since(t).Seconds())
 	}()
 }
 
@@ -700,7 +719,7 @@ func (r *Room) Write(token, text string) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 			defer cancel()
-			v := judgeWrite(ctx, g, ex, text)
+			v := r.w.judgeWrite(ctx, g, ex, text)
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			if gen != r.genID || r.Turn != turn || r.Step != "judging" {
@@ -724,8 +743,8 @@ func (r *Room) Report(token string) {
 	ex := r.Lines[r.Turn].Ex
 	if !r.Reports[ex.ID] {
 		r.Reports[ex.ID] = true
-		exCache.remove(poolID(r.Point, ex.Level), ex.ID)
-		logf("question %s reported", ex.ID)
+		r.w.cache.remove(poolID(r.Point, ex.Level), ex.ID)
+		r.logf("question %s reported", ex.ID)
 		r.notify()
 	}
 }
@@ -920,7 +939,7 @@ func (r *Room) generateGrammar(g *Grammar, levels []string, n, gen int) {
 		need[slotOf(i)]++
 	}
 	t0 := time.Now()
-	logf("grammar %s (%s): %d turns", g.Pattern, g.Level, n)
+	r.logf("grammar %s (%s): %d turns", g.Pattern, g.Level, n)
 	var (
 		mu   sync.Mutex
 		got  = map[slot][]*Exercise{}
@@ -931,7 +950,7 @@ func (r *Room) generateGrammar(g *Grammar, levels []string, n, gen int) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			es, err := questionsFor(ctx, g, s.level, s.kind, c)
+			es, err := r.w.questionsFor(ctx, g, s.level, s.kind, c)
 			mu.Lock()
 			defer mu.Unlock()
 			got[s] = es
@@ -958,21 +977,21 @@ func (r *Room) generateGrammar(g *Grammar, levels []string, n, gen int) {
 		ok++
 	}
 	if ok == 0 {
-		logf("questions failed: %v", last)
+		r.logf("questions failed: %v", last)
 		r.Phase, r.Err, r.Lines = "lobby", "Question generation failed: "+fmt.Sprint(last), nil
 		r.clearReady()
 		r.notify()
 		return
 	}
-	logf("questions ready: %d/%d (%.1fs)", ok, n, time.Since(t0).Seconds())
+	r.logf("questions ready: %d/%d (%.1fs)", ok, n, time.Since(t0).Seconds())
 	if r.Phase == "playing" && r.Step == "scene" {
 		r.enterTurn(r.Turn)
 	}
 	r.notify()
-	if llm.key != "" {
+	if !r.w.offline() {
 		for _, lv := range slices.Sorted(maps.Keys(levelSet(levels))) {
-			topUp(g, lv, "choice")
-			topUp(g, lv, "write")
+			r.w.topUp(g, lv, "choice")
+			r.w.topUp(g, lv, "write")
 		}
 	}
 }

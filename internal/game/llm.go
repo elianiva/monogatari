@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"text/template"
@@ -23,22 +23,63 @@ import (
 //go:embed prompts/*.txt
 var promptFS embed.FS
 
-var (
-	promptTpl = template.Must(template.ParseFS(promptFS, "prompts/*.txt"))
-	llm       = pickAdapter()
-	models    = splitModels(os.Getenv("MODELS"), llm.defaultModel)
-	httpc     = &http.Client{Timeout: 150 * time.Second, Transport: &http.Transport{
-		ForceAttemptHTTP2:   true,
-		MaxIdleConns:        32,
-		MaxIdleConnsPerHost: 32,
-		IdleConnTimeout:     90 * time.Second,
-		TLSHandshakeTimeout: 10 * time.Second,
-	}}
-	noFormat  sync.Map
-	orPin     = envOr("PROVIDER", "stepfun") // OpenRouter only: pin one upstream provider
-	reasoning = envOr("REASONING", "low")    // OpenRouter only: reasoning effort
-	judgeOn   = os.Getenv("JUDGE") != "off"
-)
+var promptTpl = template.Must(template.ParseFS(promptFS, "prompts/*.txt"))
+
+// Config chooses the story writer and limits the game. The zero value plays
+// the offline mock story with no cache and the default game cap.
+type Config struct {
+	// Provider forces one backend: openrouter, gemini, opencode-go, subq, or
+	// custom. Empty picks the first backend that has a key.
+	Provider      string
+	OpenRouterKey string
+	GeminiKey     string
+	OpenCodeKey   string
+	SubQKey       string
+	AuthToken     string // custom only
+	BaseURL       string // custom only: an OpenAI-compatible proxy
+	Models        string // comma-separated model ids; empty uses the provider's default
+	Pin           string // OpenRouter only: the upstream provider to pin; empty turns pinning off
+	Reasoning     string // OpenRouter and SubQ: reasoning effort; empty or "off" omits it
+	Judge         bool   // review each line with a second call
+
+	GrammarCacheDir string // where grammar exercises are cached; empty keeps them in memory
+	MaxGamesPerHour int    // 0 uses the default of 10
+}
+
+// ConfigFromEnv reads the story writer's settings from environment variables
+// through getenv, such as os.Getenv.
+func ConfigFromEnv(getenv func(string) string) Config {
+	or := func(k, d string) string {
+		if v := getenv(k); v != "" {
+			return v
+		}
+		return d
+	}
+	maxGames, _ := strconv.Atoi(getenv("MAX_GAMES_PER_HOUR"))
+	return Config{
+		Provider:        getenv("LLM_PROVIDER"),
+		OpenRouterKey:   getenv("OPENROUTER_API_KEY"),
+		GeminiKey:       or("GEMINI_API_KEY", getenv("GOOGLE_API_KEY")),
+		OpenCodeKey:     getenv("OPENCODE_API_KEY"),
+		SubQKey:         getenv("SUBQ_API_KEY"),
+		AuthToken:       getenv("AUTH_TOKEN"),
+		BaseURL:         or("LLM_BASE_URL", getenv("BASE_URL")),
+		Models:          getenv("MODELS"),
+		Pin:             or("PROVIDER", "stepfun"),
+		Reasoning:       or("REASONING", "low"),
+		Judge:           getenv("JUDGE") != "off",
+		GrammarCacheDir: or("GRAMMAR_CACHE_DIR", "data/grammar"),
+		MaxGamesPerHour: maxGames,
+	}
+}
+
+// UseGeminiKey makes the story writer use Gemini with key when the
+// configuration names no provider and no key.
+func (c *Config) UseGeminiKey(key string) {
+	if c.Provider == "" && c.OpenRouterKey == "" && c.GeminiKey == "" && c.OpenCodeKey == "" && c.SubQKey == "" && c.AuthToken == "" {
+		c.GeminiKey = key
+	}
+}
 
 // adapter is one LLM backend: where to send the request, how to authenticate, and the request
 // fields that only that provider understands. Every backend the app supports speaks the OpenAI
@@ -60,52 +101,54 @@ const (
 	geminiURL     = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 	opencodeGoURL = "https://opencode.ai/inference/go/openai/v1/chat/completions"
 	subqURL       = "https://api.subq.ai/v1/chat/completions"
+	customURL     = "https://ai.naufal.work"
 )
 
-// pickAdapter resolves the backend from the environment. LLM_PROVIDER forces one; otherwise a key
-// decides. An empty key means no backend is configured and the app plays the offline mock story.
-func pickAdapter() adapter {
-	kind := strings.ToLower(os.Getenv("LLM_PROVIDER"))
-	orKey, gKey := os.Getenv("OPENROUTER_API_KEY"), envOr("GEMINI_API_KEY", os.Getenv("GOOGLE_API_KEY"))
-	ocKey, tok := os.Getenv("OPENCODE_API_KEY"), os.Getenv("AUTH_TOKEN")
-	sqKey := os.Getenv("SUBQ_API_KEY")
+// pickAdapter resolves the backend. Config.Provider forces one; otherwise a key decides. An
+// empty key means no backend is configured and the app plays the offline mock story.
+func pickAdapter(c Config) adapter {
+	kind := strings.ToLower(c.Provider)
 	if kind == "" {
 		switch {
-		case orKey != "":
+		case c.OpenRouterKey != "":
 			kind = "openrouter"
-		case gKey != "":
+		case c.GeminiKey != "":
 			kind = "gemini"
-		case ocKey != "":
+		case c.OpenCodeKey != "":
 			kind = "opencode-go"
-		case sqKey != "":
+		case c.SubQKey != "":
 			kind = "subq"
-		case tok != "":
+		case c.AuthToken != "":
 			kind = "custom"
 		}
+	}
+	reasoning := c.Reasoning
+	if reasoning == "off" {
+		reasoning = ""
 	}
 	switch kind {
 	case "openrouter":
 		return adapter{
-			name: "openrouter", url: openrouterURL, key: orKey, keyEnv: "OPENROUTER_API_KEY",
+			name: "openrouter", url: openrouterURL, key: c.OpenRouterKey, keyEnv: "OPENROUTER_API_KEY",
 			defaultModel: "deepseek/deepseek-v4.1-flash-1017",
 			extra: func(b map[string]any) {
-				if orPin != "" {
-					b["provider"] = map[string]any{"order": []string{orPin}, "allow_fallbacks": false}
+				if c.Pin != "" {
+					b["provider"] = map[string]any{"order": []string{c.Pin}, "allow_fallbacks": false}
 				}
-				if reasoning != "" && reasoning != "off" {
+				if reasoning != "" {
 					b["reasoning"] = map[string]string{"effort": reasoning}
 				}
 			},
 		}
 	case "gemini":
 		return adapter{
-			name: "gemini", url: geminiURL, key: gKey, keyEnv: "GEMINI_API_KEY",
+			name: "gemini", url: geminiURL, key: c.GeminiKey, keyEnv: "GEMINI_API_KEY",
 			defaultModel: "gemini-3.6-flash,gemini-3.5-flash",
 		}
 	case "opencode-go":
 		// LongCat 2.5 Free rejects temperature, and OpenCode rejects requests without a session id.
 		return adapter{
-			name: "opencode-go", url: opencodeGoURL, key: ocKey, keyEnv: "OPENCODE_API_KEY",
+			name: "opencode-go", url: opencodeGoURL, key: c.OpenCodeKey, keyEnv: "OPENCODE_API_KEY",
 			defaultModel: "longcat-2.5-free", noTemp: true, timeout: 10 * time.Minute,
 			headers: map[string]string{"User-Agent": "monogatari/1.0", "x-opencode-session": newSessionID()},
 		}
@@ -113,25 +156,25 @@ func pickAdapter() adapter {
 		// SubQ Savant always reasons and shares its output allowance with the reasoning, so effort
 		// stays low; a temperature field is left out because reasoning models often reject it.
 		return adapter{
-			name: "subq", url: subqURL, key: sqKey, keyEnv: "SUBQ_API_KEY",
+			name: "subq", url: subqURL, key: c.SubQKey, keyEnv: "SUBQ_API_KEY",
 			defaultModel: "subq-savant-1.4", noTemp: true, timeout: 5 * time.Minute,
 			extra: func(b map[string]any) {
-				if reasoning != "" && reasoning != "off" {
+				if reasoning != "" {
 					b["reasoning_effort"] = reasoning
 				}
 			},
 		}
 	case "custom":
-		// Any OpenAI-compatible proxy: BASE_URL plus AUTH_TOKEN.
-		base := strings.TrimRight(envOr("LLM_BASE_URL", os.Getenv("BASE_URL")), "/")
+		// Any OpenAI-compatible proxy: BaseURL plus AuthToken.
+		base := strings.TrimRight(c.BaseURL, "/")
 		if base == "" {
-			base = "https://ai.naufal.work"
+			base = customURL
 		}
 		if !strings.HasSuffix(base, "/v1") {
 			base += "/v1"
 		}
 		return adapter{
-			name: "custom", url: base + "/chat/completions", key: tok, keyEnv: "AUTH_TOKEN",
+			name: "custom", url: base + "/chat/completions", key: c.AuthToken, keyEnv: "AUTH_TOKEN",
 			defaultModel: "gemini-3.8-flash",
 			headers:      map[string]string{"User-Agent": "monogatari/1.0"},
 		}
@@ -150,11 +193,46 @@ func newSessionID() string {
 	return hex.EncodeToString(b)
 }
 
-func envOr(k, d string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
+// writer writes stories and grammar questions with one backend. Without a key it returns the
+// offline mock content.
+type writer struct {
+	llm      adapter
+	models   []string
+	judge    bool
+	http     *http.Client
+	noFormat sync.Map // models that rejected JSON mode
+	cache    *exStore
+	logf     func(format string, a ...any)
+}
+
+func newWriter(c Config, logf func(string, ...any)) *writer {
+	a := pickAdapter(c)
+	w := &writer{
+		llm: a, models: splitModels(c.Models, a.defaultModel), judge: c.Judge, logf: logf,
+		http: &http.Client{Timeout: 150 * time.Second, Transport: &http.Transport{
+			ForceAttemptHTTP2:   true,
+			MaxIdleConns:        32,
+			MaxIdleConnsPerHost: 32,
+			IdleConnTimeout:     90 * time.Second,
+			TLSHandshakeTimeout: 10 * time.Second,
+		}},
 	}
-	return d
+	if a.timeout > 0 {
+		w.http.Timeout = a.timeout
+	}
+	w.cache = newExStore(c.GrammarCacheDir, logf)
+	return w
+}
+
+// offline reports whether the writer plays the mock content.
+func (w *writer) offline() bool { return w.llm.key == "" }
+
+// describe names the story writer's provider and models, for the startup log.
+func (w *writer) describe() string {
+	if w.offline() {
+		return fmt.Sprintf("no usable LLM key (%s): using the offline mock story", w.llm.keyEnv)
+	}
+	return fmt.Sprintf("%s: models %v, judge %v", w.llm.name, w.models, w.judge)
 }
 
 func splitModels(s, def string) []string {
@@ -205,17 +283,9 @@ func (a adapter) request(ctx context.Context, model string, msgs []map[string]st
 	return req
 }
 
-// hc is the HTTP client for this adapter: a slow backend gets its own timeout.
-func (a adapter) hc() *http.Client {
-	if a.timeout > 0 {
-		return &http.Client{Timeout: a.timeout, Transport: httpc.Transport}
-	}
-	return httpc
-}
-
-func (a adapter) chat(ctx context.Context, model string, msgs []map[string]string, jsonMode bool) (string, error) {
-	req := a.request(ctx, model, msgs, jsonMode, false)
-	resp, err := a.hc().Do(req)
+func (w *writer) chat(ctx context.Context, model string, msgs []map[string]string, jsonMode bool) (string, error) {
+	a := w.llm
+	resp, err := w.http.Do(a.request(ctx, model, msgs, jsonMode, false))
 	if err != nil {
 		return "", err
 	}
@@ -250,29 +320,30 @@ func (a adapter) chat(ctx context.Context, model string, msgs []map[string]strin
 	return out.Choices[0].Message.Content, nil
 }
 
-func (a adapter) chatAuto(ctx context.Context, model string, msgs []map[string]string) (string, error) {
-	_, skip := noFormat.Load(model)
-	txt, err := a.chat(ctx, model, msgs, !skip)
+func (w *writer) chatAuto(ctx context.Context, model string, msgs []map[string]string) (string, error) {
+	_, skip := w.noFormat.Load(model)
+	txt, err := w.chat(ctx, model, msgs, !skip)
 	if ae := (*apiError)(nil); errors.As(err, &ae) && ae.Status == http.StatusBadRequest && !skip {
-		noFormat.Store(model, true)
-		return a.chat(ctx, model, msgs, false)
+		w.noFormat.Store(model, true)
+		return w.chat(ctx, model, msgs, false)
 	}
 	return txt, err
 }
 
 // chatStream is chatAuto for a streamed reply: onDelta gets each piece of text as it arrives.
-func (a adapter) chatStream(ctx context.Context, model string, msgs []map[string]string, onDelta func(string)) error {
-	_, skip := noFormat.Load(model)
-	err := a.streamOnce(ctx, model, msgs, !skip, onDelta)
+func (w *writer) chatStream(ctx context.Context, model string, msgs []map[string]string, onDelta func(string)) error {
+	_, skip := w.noFormat.Load(model)
+	err := w.streamOnce(ctx, model, msgs, !skip, onDelta)
 	if ae := (*apiError)(nil); errors.As(err, &ae) && ae.Status == http.StatusBadRequest && !skip {
-		noFormat.Store(model, true)
-		return a.streamOnce(ctx, model, msgs, false, onDelta)
+		w.noFormat.Store(model, true)
+		return w.streamOnce(ctx, model, msgs, false, onDelta)
 	}
 	return err
 }
 
-func (a adapter) streamOnce(ctx context.Context, model string, msgs []map[string]string, jsonMode bool, onDelta func(string)) error {
-	resp, err := a.hc().Do(a.request(ctx, model, msgs, jsonMode, true))
+func (w *writer) streamOnce(ctx context.Context, model string, msgs []map[string]string, jsonMode bool, onDelta func(string)) error {
+	a := w.llm
+	resp, err := w.http.Do(a.request(ctx, model, msgs, jsonMode, true))
 	if err != nil {
 		return err
 	}
@@ -369,20 +440,20 @@ func extractJSON(s string) string {
 	return s[i : j+1]
 }
 
-func generate[T any](ctx context.Context, name, prompt string, check func(*T) error) (*T, error) {
+func generate[T any](ctx context.Context, w *writer, name, prompt string, check func(*T) error) (*T, error) {
 	var feedback string
 	var last error
 	for attempt := range 4 {
-		model := models[attempt%len(models)]
+		model := w.models[attempt%len(w.models)]
 		msgs := []map[string]string{{"role": "user", "content": prompt}}
 		if feedback != "" {
 			msgs = append(msgs, map[string]string{"role": "user", "content": "Your previous JSON was rejected: " + feedback + ". Return the corrected JSON only."})
 		}
 		t0 := time.Now()
-		txt, err := llm.chatAuto(ctx, model, msgs)
+		txt, err := w.chatAuto(ctx, model, msgs)
 		if err != nil {
 			last, feedback = err, ""
-			logf("%s attempt %d (%s): %v", name, attempt+1, model, err)
+			w.logf("%s attempt %d (%s): %v", name, attempt+1, model, err)
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
@@ -394,15 +465,15 @@ func generate[T any](ctx context.Context, name, prompt string, check func(*T) er
 		if err := json.Unmarshal([]byte(extractJSON(txt)), &v); err != nil {
 			last = fmt.Errorf("invalid JSON: %w", err)
 			feedback = last.Error()
-			logf("%s attempt %d (%s): %v", name, attempt+1, model, last)
+			w.logf("%s attempt %d (%s): %v", name, attempt+1, model, last)
 			continue
 		}
 		if err := check(&v); err != nil {
 			last, feedback = err, err.Error()
-			logf("%s attempt %d (%s): rejected: %v", name, attempt+1, model, err)
+			w.logf("%s attempt %d (%s): rejected: %v", name, attempt+1, model, err)
 			continue
 		}
-		logf("%s ok via %s in %.1fs (attempt %d)", name, model, time.Since(t0).Seconds(), attempt+1)
+		w.logf("%s ok via %s in %.1fs (attempt %d)", name, model, time.Since(t0).Seconds(), attempt+1)
 		return &v, nil
 	}
 	return nil, last
@@ -414,8 +485,8 @@ func render(name string, data any) (string, error) {
 	return b.String(), err
 }
 
-func genPlan(ctx context.Context, ps []PlayerInfo, nLines int) (*Plan, error) {
-	if llm.key == "" {
+func (w *writer) genPlan(ctx context.Context, ps []PlayerInfo, nLines int) (*Plan, error) {
+	if w.offline() {
 		time.Sleep(1500 * time.Millisecond)
 		return mockPlan(ps, nLines), nil
 	}
@@ -423,7 +494,7 @@ func genPlan(ctx context.Context, ps []PlayerInfo, nLines int) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return generate(ctx, "plan", prompt, func(p *Plan) error { return checkPlan(p, len(ps), nLines) })
+	return generate(ctx, w, "plan", prompt, func(p *Plan) error { return checkPlan(p, len(ps), nLines) })
 }
 
 // TLine is a finished line of the story, shown to the model so the next line follows it.
@@ -442,8 +513,8 @@ func lineErr(d *LineData, level string) error {
 	return nil
 }
 
-func genLine(ctx context.Context, plan *Plan, ps []PlayerInfo, i int, hist []TLine) (*LineData, error) {
-	if llm.key == "" {
+func (w *writer) genLine(ctx context.Context, plan *Plan, ps []PlayerInfo, i int, hist []TLine) (*LineData, error) {
+	if w.offline() {
 		time.Sleep(time.Duration(500+i*400) * time.Millisecond)
 		return mockLine(i), nil
 	}
@@ -466,18 +537,18 @@ func genLine(ctx context.Context, plan *Plan, ps []PlayerInfo, i int, hist []TLi
 	if err != nil {
 		return nil, err
 	}
-	return generate(ctx, fmt.Sprintf("line %d", i), prompt, func(d *LineData) error {
+	return generate(ctx, w, fmt.Sprintf("line %d", i), prompt, func(d *LineData) error {
 		if err := lineErr(d, pl.Level); err != nil {
 			return err
 		}
-		return judgeLine(ctx, d, pl.Level, len(ps) == 1)
+		return w.judgeLine(ctx, d, pl.Level, len(ps) == 1)
 	})
 }
 
 // judgeLine asks a second call to review a line that already passed the structural checks.
 // It drops accepted orders the reviewer rejects. If the review itself fails, the line is accepted.
-func judgeLine(ctx context.Context, d *LineData, level string, solo bool) error {
-	if !judgeOn || llm.key == "" {
+func (w *writer) judgeLine(ctx context.Context, d *LineData, level string, solo bool) error {
+	if !w.judge || w.offline() {
 		return nil
 	}
 	var orders []string
@@ -495,9 +566,9 @@ func judgeLine(ctx context.Context, d *LineData, level string, solo bool) error 
 	if err != nil {
 		return nil //nolint:nilerr // a broken review prompt must not reject a line that passed the checks
 	}
-	txt, err := llm.chatAuto(ctx, models[0], []map[string]string{{"role": "user", "content": prompt}})
+	txt, err := w.chatAuto(ctx, w.models[0], []map[string]string{{"role": "user", "content": prompt}})
 	if err != nil {
-		logf("judge skipped: %v", err)
+		w.logf("judge skipped: %v", err)
 		return nil
 	}
 	var v struct {
@@ -508,7 +579,7 @@ func judgeLine(ctx context.Context, d *LineData, level string, solo bool) error 
 		Note      string `json:"note"`
 	}
 	if json.Unmarshal([]byte(extractJSON(txt)), &v) != nil {
-		logf("judge skipped: invalid JSON")
+		w.logf("judge skipped: invalid JSON")
 		return nil //nolint:nilerr // the review is advisory: if it fails, the line is accepted
 	}
 	if !v.Natural {
@@ -527,7 +598,7 @@ func judgeLine(ctx context.Context, d *LineData, level string, solo bool) error 
 		}
 	}
 	if len(keep) < len(d.AcceptedOrders) {
-		logf("judge dropped %d accepted order(s)", len(d.AcceptedOrders)-len(keep))
+		w.logf("judge dropped %d accepted order(s)", len(d.AcceptedOrders)-len(keep))
 	}
 	d.AcceptedOrders = keep
 	return nil
@@ -541,9 +612,9 @@ type scriptLine struct {
 // genScript writes the whole conversation in one streamed call so it reads as one scene. Each line is
 // reviewed as soon as it arrives, and lines that are bad or missing are rewritten in parallel with the
 // lines before them as context. done is called once per line, with nil if it could not be written.
-func genScript(ctx context.Context, plan *Plan, ps []PlayerInfo, done func(i int, d *LineData)) {
+func (w *writer) genScript(ctx context.Context, plan *Plan, ps []PlayerInfo, done func(i int, d *LineData)) {
 	n := len(plan.LinePlan)
-	if llm.key == "" {
+	if w.offline() {
 		for i := range n {
 			time.Sleep(400 * time.Millisecond)
 			done(i, mockLine(i))
@@ -576,12 +647,12 @@ func genScript(ctx context.Context, plan *Plan, ps []PlayerInfo, done func(i int
 		defer wg.Done()
 		level := ps[plan.LinePlan[i].Player].Level
 		if d != nil {
-			e := judgeLine(ctx, d, level, solo)
+			e := w.judgeLine(ctx, d, level, solo)
 			if e == nil {
 				done(i, d)
 				return
 			}
-			logf("line %d rejected: %v", i, e)
+			w.logf("line %d rejected: %v", i, e)
 		}
 		var hist []TLine
 		mu.Lock()
@@ -591,19 +662,19 @@ func genScript(ctx context.Context, plan *Plan, ps []PlayerInfo, done func(i int
 			}
 		}
 		mu.Unlock()
-		nd, e := genLine(ctx, plan, ps, i, hist)
+		nd, e := w.genLine(ctx, plan, ps, i, hist)
 		if e != nil {
-			logf("line %d failed: %v", i, e)
+			w.logf("line %d failed: %v", i, e)
 		}
 		done(i, nd)
 	}
 	seen := 0
 	if prompt != "" {
 		for attempt := 0; attempt < 2 && seen == 0; attempt++ {
-			model := models[attempt%len(models)]
+			model := w.models[attempt%len(w.models)]
 			t0 := time.Now()
 			var sp objSplit
-			err := llm.chatStream(ctx, model, []map[string]string{{"role": "user", "content": prompt}}, func(delta string) {
+			err := w.chatStream(ctx, model, []map[string]string{{"role": "user", "content": prompt}}, func(delta string) {
 				for _, raw := range sp.feed(delta) {
 					i := seen
 					seen++
@@ -612,13 +683,13 @@ func genScript(ctx context.Context, plan *Plan, ps []PlayerInfo, done func(i int
 					}
 					var d LineData
 					if json.Unmarshal(raw, &d) != nil {
-						logf("line %d rejected: invalid JSON", i)
+						w.logf("line %d rejected: invalid JSON", i)
 						wg.Add(1)
 						go settle(i, nil)
 						continue
 					}
 					if e := lineErr(&d, ps[plan.LinePlan[i].Player].Level); e != nil {
-						logf("line %d rejected: %v", i, e)
+						w.logf("line %d rejected: %v", i, e)
 						wg.Add(1)
 						go settle(i, nil)
 						continue
@@ -631,9 +702,9 @@ func genScript(ctx context.Context, plan *Plan, ps []PlayerInfo, done func(i int
 				}
 			})
 			if err != nil {
-				logf("script attempt %d (%s): %v", attempt+1, model, err)
+				w.logf("script attempt %d (%s): %v", attempt+1, model, err)
 			} else {
-				logf("script streamed via %s in %.1fs", model, time.Since(t0).Seconds())
+				w.logf("script streamed via %s in %.1fs", model, time.Since(t0).Seconds())
 			}
 		}
 	}
@@ -642,23 +713,4 @@ func genScript(ctx context.Context, plan *Plan, ps []PlayerInfo, done func(i int
 		go settle(i, nil)
 	}
 	wg.Wait()
-}
-
-// UseGeminiKey makes the story writer use Gemini with the dashboard's key when
-// the environment names no provider and no key. Call it before serving.
-func UseGeminiKey(key string) {
-	if key == "" || llm.key != "" || os.Getenv("LLM_PROVIDER") != "" {
-		return
-	}
-	_ = os.Setenv("GEMINI_API_KEY", key) // only fails for an invalid name
-	llm = pickAdapter()
-	models = splitModels(os.Getenv("MODELS"), llm.defaultModel)
-}
-
-// Describe names the story writer's provider and models, for the startup log.
-func Describe() string {
-	if llm.key == "" {
-		return fmt.Sprintf("no usable LLM key (%s): using the offline mock story", llm.keyEnv)
-	}
-	return fmt.Sprintf("%s: models %v, judge %v", llm.name, models, judgeOn)
 }

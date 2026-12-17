@@ -286,12 +286,14 @@ type Engine struct {
 	session liveSession
 }
 
-func New(st *store.Store) *Engine {
+// New returns a stopped engine. level sets the log level; slog.LevelDebug adds
+// Discord voice and DAVE detail.
+func New(st *store.Store, level slog.Level) *Engine {
 	logs := NewLogBuffer(400)
 	return &Engine{
 		store:  st,
 		logs:   logs,
-		logger: slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, logs), &slog.HandlerOptions{Level: logLevel()})),
+		logger: slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, logs), &slog.HandlerOptions{Level: level})),
 		subs:   map[chan struct{}]struct{}{},
 		status: Offline,
 
@@ -2203,14 +2205,6 @@ func (e *Engine) Snapshot() Snapshot {
 	snap.Transcript = append([]Line(nil), e.transcript...)
 	snap.Topic = e.topic
 	return snap
-}
-
-// logLevel reads SENSEI_LOG ("debug" shows Discord voice and DAVE detail).
-func logLevel() slog.Level {
-	if strings.EqualFold(os.Getenv("SENSEI_LOG"), "debug") {
-		return slog.LevelDebug
-	}
-	return slog.LevelInfo
 }
 
 // logAudio records how much tutor audio reached Discord, to spot a stalled voice path.

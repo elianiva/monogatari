@@ -33,7 +33,7 @@ func (r *Room) View(token string) string {
 	mi, me := r.find(token)
 	var b bytes.Buffer
 	if err := Root(V{R: r, Me: me, MI: mi, Token: token}).Render(context.Background(), &b); err != nil {
-		logf("render: %v", err)
+		r.logf("render: %v", err)
 	}
 	return b.String()
 }

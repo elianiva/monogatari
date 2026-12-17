@@ -1,16 +1,12 @@
 package game
 
 import (
-	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/starfederation/datastar-go/datastar"
 )
-
-var room = NewRoom()
 
 // Who is the signed-in person behind a request. Token identifies their seat,
 // Name is the name they join with, and Level is their level step (0 to 14).
@@ -19,24 +15,12 @@ type Who struct {
 	Level       int
 }
 
-// SetMaxGames caps the stories started per hour.
-func SetMaxGames(n int) {
-	room.mu.Lock()
-	defer room.mu.Unlock()
-	room.MaxGames = n
-}
-
-func logf(f string, a ...any) {
-	log.Printf(f, a...)
-	room.addLog(fmt.Sprintf(f, a...))
-}
-
 // Mount adds the game's stream and actions under /story. who identifies the
 // signed-in person. saveLevel stores a level the player picks in the lobby.
-func Mount(mux *http.ServeMux, who func(*http.Request) (Who, bool), saveLevel func(*http.Request, int)) {
+func (room *Room) Mount(mux *http.ServeMux, who func(*http.Request) (Who, bool), saveLevel func(*http.Request, int)) {
 	mux.HandleFunc("GET /story/stream", func(w http.ResponseWriter, r *http.Request) {
 		if u, ok := who(r); ok {
-			stream(w, r, u)
+			room.stream(w, r, u)
 		} else {
 			http.Error(w, "sign in", http.StatusUnauthorized)
 		}
@@ -93,7 +77,7 @@ func Mount(mux *http.ServeMux, who func(*http.Request) (Who, bool), saveLevel fu
 	post("reset", func(Who, *http.Request) { room.Reset() })
 }
 
-func stream(w http.ResponseWriter, r *http.Request, u Who) {
+func (room *Room) stream(w http.ResponseWriter, r *http.Request, u Who) {
 	room.seedLevel(u.Token, u.Level)
 	sse := datastar.NewSSE(w, r, datastar.WithCompression(datastar.WithBrotli(datastar.WithBrotliLevel(4)), datastar.WithGzip()))
 	ch := make(chan struct{}, 1)

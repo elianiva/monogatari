@@ -9,15 +9,9 @@ import (
 	"testing"
 )
 
-// withEnv clears the provider variables, then sets the ones a case wants.
-func withEnv(t *testing.T, env map[string]string) {
-	t.Helper()
-	for _, k := range []string{"LLM_PROVIDER", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENCODE_API_KEY", "SUBQ_API_KEY", "AUTH_TOKEN", "BASE_URL", "LLM_BASE_URL"} {
-		t.Setenv(k, "")
-	}
-	for k, v := range env {
-		t.Setenv(k, v)
-	}
+// fromEnv builds a Config from only the variables a case sets.
+func fromEnv(env map[string]string) Config {
+	return ConfigFromEnv(func(k string) string { return env[k] })
 }
 
 func TestPickAdapter(t *testing.T) {
@@ -75,8 +69,7 @@ func TestPickAdapter(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			withEnv(t, c.env)
-			got := pickAdapter()
+			got := pickAdapter(fromEnv(c.env))
 			if got.name != c.wantName || got.key != c.wantKey {
 				t.Fatalf("got adapter{name:%q key:%q}, want {%q %q}", got.name, got.key, c.wantName, c.wantKey)
 			}
@@ -101,8 +94,8 @@ func TestCustomAdapterURL(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run("base "+c.base, func(t *testing.T) {
-			withEnv(t, map[string]string{"AUTH_TOKEN": "tok", "LLM_PROVIDER": "custom", "BASE_URL": c.base})
-			if got := pickAdapter().url; got != c.want {
+			env := map[string]string{"AUTH_TOKEN": "tok", "LLM_PROVIDER": "custom", "BASE_URL": c.base}
+			if got := pickAdapter(fromEnv(env)).url; got != c.want {
 				t.Fatalf("url = %q, want %q", got, c.want)
 			}
 		})
