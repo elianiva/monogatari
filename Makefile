@@ -4,7 +4,7 @@ export PATH := $(PATH):$(HOME)/sdk/go/bin:$(HOME)/go/bin
 generate:
 	templ generate
 build: generate
-	go build -o bin/monogatari .
+	go build -o bin/monogatari ./cmd/monogatari
 test: generate
 	go test -race ./...
 run: build

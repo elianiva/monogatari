@@ -1,4 +1,4 @@
-package main
+package game
 
 import (
 	"bytes"
@@ -234,7 +234,8 @@ func newMux() *http.ServeMux {
 	return mux
 }
 
-func main() {
+// Main runs the story game on its own.
+func Main() {
 	room.Pass = os.Getenv("ROOM_PASSPHRASE")
 	if n, err := strconv.Atoi(os.Getenv("MAX_GAMES_PER_HOUR")); err == nil && n > 0 {
 		room.MaxGames = n
