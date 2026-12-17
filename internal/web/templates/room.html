@@ -1,5 +1,5 @@
 {{define "room"}}{{template "head" .}}{{template "nav" .}}
-<main class="room-page" data-signals="{chat: false, seat: ''}" data-init="@get('/sse/room')">
+<main class="room-page" data-signals="{seat: ''}" data-init="@get('/sse/room')">
   {{template "room-body" .Data}}
   <aside class="chat" data-class:open="$chat">
     <div class="chat-inner">
@@ -10,7 +10,6 @@
     {{template "chat-lines" .Data}}
     </div>
   </aside>
-  <button class="chat-toggle" data-on:click="$chat = !$chat" data-class:hide="$chat">会話</button>
 </main>
 {{template "foot" .}}{{end}}
 

@@ -1,5 +1,5 @@
 {{define "story"}}{{template "head" .}}{{template "nav" .}}
-<div class="story-page" data-signals="{_guide: false, _menu: false, _text: '', _rec: ''}" data-init="@get('/story/stream', {openWhenHidden: true})">
+<div class="story-page" data-signals="{_guide: false, _text: '', _rec: ''}" data-init="@get('/story/stream', {openWhenHidden: true})">
   <main id="app" class="mg"></main>
   <div class="mg">{{guide}}</div>
 </div>

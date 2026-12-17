@@ -10,7 +10,7 @@ templ Guide() {
 			<div class="guide-body">
 				@GuideItem("📝", "Grammar mode", "The host switches the lobby to Grammar and picks one point from the N5 to N1 lists, ordered from most useful. Each turn is a JLPT-style blank with four options, or a sentence start that you finish in your own words. An AI checks your own sentence. Report a bad question with the Report button.")
 				@GuideItem("🧍", "Solo mode", "Alone in the lobby, press Play solo, then Ready. You get a short narrated text instead of a conversation. You read it sentence by sentence: order the words, read aloud, answer the quiz. Everything else works the same.")
-				@GuideItem("☰", "Menu", "The ☰ button at the top opens the menu: how to play, furigana, leaving the game, and playing again. The host (the crown) can also end the game for everyone. If you leave during a game, your turns are played for you and you keep watching.")
+				@GuideItem("先", "Menu", "The 先 button at the top left opens the main menu. Besides the other pages, it has how to play, furigana, leaving the game, and playing again. The host (the crown) can also end the game for everyone. If you leave during a game, your turns are played for you and you keep watching.")
 				@GuideItem("🎙️", "Play on a voice call", "Everyone joins the same voice call, for example on Discord. The app shows the game. You talk to each other.")
 				@GuideItem("📖", "One story, many levels", "An AI writes a short story for your group. Each player is one character. Your lines match your own level, so an N5 and an N2 player can play together.")
 				@GuideItem("🪜", "Your level", "Pick one of 15 steps, from Low N5 to High N1. Low means you just started that level. High means you are close to the next one. Pick honestly: the AI uses it to choose words and grammar.")
@@ -23,7 +23,7 @@ templ Guide() {
 				@GuideItem("❓", "Quiz", "You get one multiple-choice question about the sentence, written for your level. After you answer, everyone sees the correct answer and a short explanation. A wrong answer is fine: it teaches.")
 				@GuideItem("⭐", "Stars", "Each correct quiz answer gives you one star. Turns that the game plays for you give none.")
 				@GuideItem("💤", "If someone drops out", "If the active player leaves, the game plays the turn for them after 8 seconds and moves on. The host can also skip a turn.")
-				@GuideItem("ふ", "Furigana", "Press ふ at the top to hide or show the small reading above kanji. Hide it when you want a harder game. Translations after a turn and in the wrap-up are hidden until you tap Show translation.")
+				@GuideItem("ふ", "Furigana", "Press ふ at the top right to hide or show the small reading above kanji. Hide it when you want a harder game. Translations after a turn and in the wrap-up are hidden until you tap Show translation.")
 				@GuideItem("🎉", "Wrap-up", "At the end you see the full story, everyone's stars, the lines that were missed, and every player's word list.")
 			</div>
 			<button class="btn green" data-on:click="$_guide=false">Got it</button>
@@ -42,55 +42,50 @@ templ GuideItem(icon, title, text string) {
 }
 
 templ Shell(v V) {
-	{{ nofg := v.R.hideFuri[v.Token] }}
-	<main id="app" class={ "mg", "mood-" + v.mood(), templ.KV("nofg", nofg) }>
+	<main id="app" class={ "mg", "mood-" + v.mood(), templ.KV("nofg", v.R.hideFuri[v.Token]) }>
 		<div class="shell">
-			<header class="top">
-				<button class={ "hbtn", templ.KV("dim", nofg) } lang="ja" aria-label="Show or hide furigana" title="Show or hide furigana" data-on:click="@post('/story/furi')">ふ</button>
-				<button class="hbtn" aria-label="Menu" title="Menu" data-on:click="$_menu=true">☰</button>
-			</header>
-			@Menu(v, nofg)
 			{ children... }
 		</div>
 	</main>
 }
 
-templ Menu(v V, nofg bool) {
+// Furi is the furigana switch in the dashboard's top bar.
+templ Furi(v V) {
+	<button id="furi" class={ "bar-btn", templ.KV("dim", v.R.hideFuri[v.Token]) } lang="ja" aria-label="Show or hide furigana" title="Show or hide furigana" data-on:click="@post('/story/furi')">ふ</button>
+}
+
+// PageMenu adds the game's actions to the dashboard's main menu.
+templ PageMenu(v V) {
 	{{ ph := v.R.Phase }}
-	<div class="guide" style="display:none" data-show="$_menu" role="dialog" aria-modal="true" aria-label="Menu" data-on:click="$_menu=false">
-		<div class="guide-card menu" data-on:click__stop="1">
-			<div class="guide-head">
-				<h2>Menu</h2>
-				<button class="x" aria-label="Close" data-on:click="$_menu=false">✕</button>
-			</div>
-			<div class="menu-list">
-				<button class="menu-item" data-on:click="$_menu=false;$_guide=true"><span>❓</span>How to play</button>
-				<button class="menu-item" data-on:click="@post('/story/furi')">
-					<span lang="ja">ふ</span>
-					if nofg {
-						Show furigana
-					} else {
-						Hide furigana
-					}
-				</button>
-				if ph == "finished" {
-					<button class="menu-item" data-on:click="$_menu=false;@post('/story/reset')"><span>🔁</span>Play again</button>
-				}
-				if v.Me != nil && ph == "lobby" {
-					<button class="menu-item danger" data-on:click="$_menu=false;@post('/story/leave')"><span>🚪</span>Leave lobby</button>
-				}
-				if v.Me != nil && (ph == "generating" || ph == "briefing" || ph == "playing") {
-					<button class="menu-item danger" data-on:click="$_menu=false;confirm('Leave the game? Your turns will be played for you.') && @post('/story/leave')"><span>🚪</span>Leave game</button>
-				}
-				if v.isHost() && (ph == "generating" || ph == "briefing" || ph == "playing") {
-					<button class="menu-item danger" data-on:click="$_menu=false;confirm('End the game for everyone?') && @post('/story/abort')"><span>⏹️</span>End game for everyone</button>
-				}
-			</div>
-		</div>
+	<div id="page-menu" class="mm-list">
+		<button class="mm-item" data-on:click="$menu=false;$_guide=true"><span>❓</span>How to play</button>
+		<button class="mm-item" data-on:click="@post('/story/furi')">
+			<span lang="ja">ふ</span>
+			if v.R.hideFuri[v.Token] {
+				Show furigana
+			} else {
+				Hide furigana
+			}
+		</button>
+		if ph == "finished" {
+			<button class="mm-item" data-on:click="$menu=false;@post('/story/reset')"><span>🔁</span>Play again</button>
+		}
+		if v.Me != nil && ph == "lobby" {
+			<button class="mm-item danger" data-on:click="$menu=false;@post('/story/leave')"><span>🚪</span>Leave lobby</button>
+		}
+		if v.Me != nil && (ph == "generating" || ph == "briefing" || ph == "playing") {
+			<button class="mm-item danger" data-on:click="$menu=false;confirm('Leave the game? Your turns will be played for you.') && @post('/story/leave')"><span>🚪</span>Leave game</button>
+		}
+		if v.isHost() && (ph == "generating" || ph == "briefing" || ph == "playing") {
+			<button class="mm-item danger" data-on:click="$menu=false;confirm('End the game for everyone?') && @post('/story/abort')"><span>⏹️</span>End game for everyone</button>
+		}
 	</div>
 }
 
+// Root is one frame of the story stream: the game, plus its parts in the top bar.
 templ Root(v V) {
+	@Furi(v)
+	@PageMenu(v)
 	@Shell(v) {
 		if v.Me == nil {
 			@Outsider(v)

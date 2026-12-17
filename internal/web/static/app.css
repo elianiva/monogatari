@@ -71,15 +71,15 @@ rt { font-size: max(.45em, 11px); font-weight: 700; color: var(--pink-dark); let
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
 .kana { display: block; font: 700 15px var(--jp); color: var(--pink-dark); letter-spacing: .25em; margin-bottom: 4px; }
 /* Surfaces: white solids, 5px deep. */
-.card, .step, .idcard, .mini-card, .scene, .login-card, .dock-items, .chat-inner, .seat-menu, .sel-list, .notes ul, .lesson-row, .recap {
+.card, .step, .idcard, .mini-card, .scene, .login-card, .chat-inner, .seat-menu, .sel-list, .notes ul, .lesson-row, .recap {
   --d0: 5px; background: var(--surface); border-radius: 26px; box-shadow: var(--sit);
 }
 /* Tap targets: hover lifts the top face, a press sinks it into its side. */
-:is(.btn:not(.ghost), .dock-btn, .choice, .mini-card, .chat-toggle, .toggle, .lesson-row) {
+:is(.btn:not(.ghost), .bar-menu, .bar-btn, .choice, .mini-card, .toggle, .lesson-row) {
   transition: --d .22s var(--ease), translate .22s var(--ease), background .2s, opacity .3s;
 }
-:is(.btn:not(.ghost), .dock-btn, .choice, .mini-card, .chat-toggle, .toggle, .lesson-row):hover { --d: calc(var(--d0) + 2px); translate: 0 -2px; }
-:is(.btn:not(.ghost), .dock-btn, .choice, .mini-card, .chat-toggle, .toggle, .lesson-row):active:not(:disabled) { --d: 1px; translate: 0 calc(var(--d0) - 1px); transition-duration: .06s; }
+:is(.btn:not(.ghost), .bar-menu, .bar-btn, .choice, .mini-card, .toggle, .lesson-row):hover { --d: calc(var(--d0) + 2px); translate: 0 -2px; }
+:is(.btn:not(.ghost), .bar-menu, .bar-btn, .choice, .mini-card, .toggle, .lesson-row):active:not(:disabled) { --d: 1px; translate: 0 calc(var(--d0) - 1px); transition-duration: .06s; }
 /* ---------- Buttons ---------- */
 /* A pill, 6px deep, with a blended gleam (a dash and a dot) on the top face. */
 .btn { --c: var(--surface); --side: var(--side-white); --d0: 6px; position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 50px; padding: 0 26px; border: 0; border-radius: 999px; background: var(--c); color: var(--blue-dark); font: 600 17px var(--font); cursor: pointer; box-shadow: var(--sit); }
@@ -98,24 +98,52 @@ rt { font-size: max(.45em, 11px); font-weight: 700; color: var(--pink-dark); let
 .btn.sm { height: 40px; padding: 0 18px; font-size: 15px; }
 .btn.sm::before { left: 12px; top: 6px; width: 12px; }
 .btn.sm::after { left: 28px; top: 6px; }
-/* ---------- Menu ---------- */
-.dock { position: fixed; left: 24px; bottom: 24px; z-index: 40; }
-.dock-btn { --d0: 6px; display: flex; align-items: center; gap: 12px; padding: 6px 22px 6px 6px; border: 0; border-radius: 999px; background: var(--surface); box-shadow: var(--sit); color: var(--ink); font: 600 17px var(--font); cursor: pointer; }
-.dock-btn .mark { width: 44px; height: 44px; font-size: 20px; --d0: 3px; --ow: 2px; transition: transform .3s var(--ease); }
-.dock.open .dock-btn .mark { transform: scale(.88); }
-.dock-items { position: absolute; left: 0; bottom: calc(100% + 16px); display: flex; flex-direction: column; gap: 4px; min-width: 240px; padding: 10px; opacity: 0; transform: translateY(8px) scale(.96); transform-origin: bottom left; pointer-events: none; transition: opacity .15s, transform .25s var(--ease); }
-.dock.open .dock-items { opacity: 1; transform: none; pointer-events: auto; }
-.dock-item { display: flex; align-items: center; gap: 14px; padding: 11px 16px; border: 0; border-radius: 999px; background: none; color: var(--ink); font: 600 16px var(--font); text-align: left; cursor: pointer; }
-.dock-item::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--c, var(--faint)); }
-.dock-item b { order: 2; margin-left: auto; font: 500 13px var(--jp); color: var(--faint); }
-.dock-item:hover { background: var(--bg2); }
-.dock-item.here { --d0: 3px; --ow: 2px; --side: var(--cside-s); background: var(--cs); color: var(--cd); box-shadow: var(--sit); margin-bottom: 3px; }
-.dock-item.here b { color: var(--cd); }
-.dock-item.ink { color: var(--ink-soft); }
-.dock-who { display: flex; align-items: center; gap: 12px; padding: 6px 8px 14px; margin-bottom: 6px; border-bottom: 2px dashed var(--line); font-weight: 600; }
-.dock-who .avatar { width: 36px; height: 36px; font-size: 15px; --d0: 3px; --ow: 2px; }
+/* ---------- Top bar and main menu ---------- */
+/* The bar sits over the top of every page, so a page's own background runs behind it. Pages start below --bar-h. */
+:scope { --bar-h: 90px; }
+.bar { position: absolute; top: 0; left: 0; right: 0; z-index: 40; padding: 16px 24px 0; --bar-w: 952px; }
+.bar-room { --bar-w: 1040px; }
+.bar-story { --bar-w: 528px; padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
+.bar-settings, .bar-profile, .bar-student { --bar-w: 632px; }
+.bar-in { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: var(--bar-w); margin: 0 auto; }
+.bar-menu, .bar-btn { --d0: 6px; border: 0; background: var(--surface); box-shadow: var(--sit); color: var(--ink); cursor: pointer; margin-bottom: 6px; }
+.bar-menu { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 20px 0 6px; border-radius: 999px; font: 600 17px var(--font); }
+.bar-menu .mark { width: 44px; height: 44px; font-size: 20px; --d0: 3px; --ow: 2px; }
+/* Three bars that fold into an X while the menu is open. */
+.burger, .burger::before, .burger::after { display: block; width: 16px; height: 2.5px; border-radius: 2px; background: currentColor; transition: transform .25s var(--ease), background .2s; }
+.burger { position: relative; margin-left: 4px; color: var(--ink-soft); }
+.burger::before, .burger::after { content: ""; position: absolute; left: 0; }
+.burger::before { top: -5.5px; }
+.burger::after { top: 5.5px; }
+.bar.open .burger { background: transparent; }
+.bar.open .burger::before { transform: translateY(5.5px) rotate(45deg); }
+.bar.open .burger::after { transform: translateY(-5.5px) rotate(-45deg); }
+.bar-tools { display: flex; gap: 12px; }
+.bar-btn { display: grid; place-items: center; min-width: 56px; height: 56px; padding: 0 16px; border-radius: 999px; font: 700 18px var(--jp); letter-spacing: .05em; color: var(--blue-dark); }
+.bar-btn.on { --side: var(--side-blue-soft); background: var(--blue-soft); }
+.bar-btn.dim { color: var(--faint); text-decoration: line-through; }
+.main-menu { --d0: 6px; position: absolute; top: calc(100% + 12px); left: 0; display: grid; gap: 16px; width: min(440px, 100%); max-height: calc(100dvh - var(--bar-h) - 16px); overflow: auto; padding: 16px; border-radius: 30px; background: var(--surface); box-shadow: var(--sit); opacity: 0; transform: translateY(-8px) scale(.97); transform-origin: top left; visibility: hidden; transition: opacity .15s, transform .25s var(--ease), visibility 0s .25s; }
+.bar.open .main-menu { opacity: 1; transform: none; visibility: visible; transition: opacity .15s, transform .25s var(--ease); }
+.mm-who { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 2px dashed var(--line); }
+.mm-me { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 4px 16px 4px 4px; border-radius: 999px; color: var(--ink); font-weight: 600; text-decoration: none; }
+.mm-me .avatar { width: 40px; height: 40px; --d0: 3px; --ow: 2px; }
+a.mm-me:hover, .mm-me.here { background: var(--bg2); }
+.mm-acts { display: flex; flex: none; }
+.mm-acts .btn.sm { padding: 0 12px; }
+/* Each page is a tile with a kanji marble in the page's color. */
+.mm-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 0 2px 6px; }
+.mm-tile { --d0: 5px; display: grid; justify-items: center; gap: 8px; padding: 14px 6px 12px; border-radius: 24px; background: var(--surface); box-shadow: var(--sit); color: var(--ink); font-weight: 600; font-size: 16px; text-decoration: none; transition: --d .22s var(--ease), translate .22s var(--ease); }
+.mm-tile b { --d0: 4px; --side: var(--cside); display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%; background: radial-gradient(14% 8% at 30% 26%, var(--gloss) 96%, #0000), var(--c); background-blend-mode: var(--gloss-blend), normal; box-shadow: var(--sit); color: #fff; font: 800 16px/1 var(--jp); }
+.mm-tile:hover { --d: calc(var(--d0) + 2px); translate: 0 -2px; }
+.mm-tile.here { --side: var(--cside-s); background: var(--cs); color: var(--cd); }
+.mm-list { display: grid; gap: 4px; padding-top: 14px; border-top: 2px dashed var(--line); }
+.mm-item { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border: 0; border-radius: 999px; background: none; color: var(--ink); font: 600 16px var(--font); text-align: left; cursor: pointer; }
+.mm-item span { width: 26px; text-align: center; font-size: 19px; color: var(--blue-dark); }
+.mm-item:hover { background: var(--bg2); }
+.mm-item.danger, .mm-item.danger span { color: var(--red-dark); }
+.mm-item.danger:hover { background: var(--red-soft); }
 /* ---------- Common ---------- */
-.page { max-width: 1000px; margin: 0 auto; padding: 72px 24px 140px; }
+.page { max-width: 1000px; margin: 0 auto; padding: calc(var(--bar-h) + 16px) 24px 80px; }
 .page.narrow { max-width: 680px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 32px; flex-wrap: wrap; }
 .page-head h1 { margin: 0; }
@@ -168,12 +196,39 @@ input.mono { font-size: 15px; }
 .choice.pink .choice-kanji { --c: var(--pink); --side: var(--side-pink); }
 .choice.ink .choice-kanji { --c: var(--purple); --side: var(--side-purple); }
 .q-foot { display: flex; gap: 12px; }
+/* ---------- Main menu ---------- */
+/* A bento grid. Room and Story take the big cells; each cell is tinted in its page's color. */
+.home { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.bento { --gap: 18px; --pad: 24px; display: grid; gap: calc(var(--gap) + 6px) var(--gap); width: min(880px, 100%); grid-template-columns: repeat(4, 1fr); grid-auto-rows: 150px;
+  grid-template-areas: "hi hi room room" "story story room room" "story story lessons profile"; }
+.bento.admin { grid-template-areas: "hi hi room room" "story story room room" "story story lessons students" "settings settings logs logs"; }
+.cell { --d0: 6px; --side: var(--cside-s, var(--side-white)); position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: var(--pad); border-radius: 30px; background: var(--cs, var(--surface)); color: var(--cd, var(--ink)); box-shadow: var(--sit); font-size: 20px; font-weight: 700; line-height: 1.1; text-decoration: none; transition: --d .22s var(--ease), translate .22s var(--ease); }
+a.cell:hover { --d: calc(var(--d0) + 2px); translate: 0 -2px; }
+a.cell:active { --d: 1px; translate: 0 calc(var(--d0) - 1px); transition-duration: .06s; }
+.cell b { --d0: 4px; --side: var(--cside); display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: radial-gradient(14% 8% at 30% 26%, var(--gloss) 96%, #0000), var(--c); background-blend-mode: var(--gloss-blend), normal; box-shadow: var(--sit); color: #fff; font: 800 17px/1 var(--jp); }
+.cell.big { font-size: 30px; }
+.cell.big b { width: 96px; height: 96px; font-size: 30px; --d0: 6px; --ow: 3px; }
+.cell .status { position: absolute; top: var(--pad); right: var(--pad); }
+.cell.hi { grid-area: hi; flex-direction: row; align-items: center; justify-content: flex-start; gap: 18px; background: var(--surface); }
+.cell.hi .mascot { width: 76px; height: 76px; font-size: 32px; }
+.cell.hi h1 { flex: 1; margin: 0; font-size: 30px; }
+@media (max-width: 700px) {
+  .bento, .bento.admin { --gap: 14px; --pad: 18px; grid-template-columns: 1fr 1fr; grid-auto-rows: 120px; grid-template-areas: "hi hi" "room room" "story story" "lessons profile"; }
+  .bento.admin { grid-template-areas: "hi hi" "room room" "story story" "lessons students" "settings logs"; }
+  .cell { font-size: 18px; border-radius: 26px; }
+  .cell b { width: 48px; height: 48px; font-size: 15px; }
+  .cell.big { font-size: 24px; }
+  .cell.big { flex-direction: row; align-items: center; justify-content: flex-start; gap: 18px; }
+  .cell.big b { width: 72px; height: 72px; font-size: 23px; }
+  .cell.hi { gap: 14px; }
+  .cell.hi .mascot { width: 56px; height: 56px; font-size: 24px; }
+  .cell.hi h1 { font-size: 24px; }
+}
 .q-foot .btn.primary { flex: 1; }
 /* ---------- Room ---------- */
 /* Fits the screen; below 480px tall the page scrolls so the table stays readable. */
-.room-page { display: flex; height: max(100vh, 480px); height: max(100dvh, 480px); padding: 16px 24px; }
-/* The scene ends above the dock; the transcript runs the full height. */
-.scene { position: relative; flex: 1; min-width: 0; max-width: 1040px; margin: 0 auto 80px; container: scene / inline-size; display: flex; flex-direction: column; border-radius: 34px; padding: 24px 32px 24px; transition: background .3s; }
+.room-page { display: flex; height: max(100vh, 480px); height: max(100dvh, 480px); padding: var(--bar-h) 24px 24px; }
+.scene { position: relative; flex: 1; min-width: 0; max-width: 1040px; margin: 0 auto; container: scene / inline-size; display: flex; flex-direction: column; border-radius: 34px; padding: 24px 32px 24px; transition: background .3s; }
 .scene-mine { --hl: var(--green); --hl-soft: var(--green-soft); --hl-dark: var(--green-dark); --hl-side: var(--side-green); --hl-side-soft: var(--side-green-soft); --side: var(--side-green-soft); }
 .scene-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .scene-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
@@ -269,8 +324,6 @@ input.mono { font-size: 15px; }
 .chat-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 16px 12px 24px; }
 .chat-head h2 { font-size: 20px; font-weight: 700; display: flex; align-items: baseline; gap: 10px; }
 .chat-head b { font: 700 14px var(--jp); color: var(--pink-dark); letter-spacing: .2em; order: -1; }
-.chat-toggle { --d0: 6px; position: fixed; right: 24px; bottom: 30px; z-index: 29; height: 60px; padding: 0 26px; border: 0; border-radius: 999px; background: var(--surface); box-shadow: var(--sit); color: var(--ink); font: 700 18px var(--jp); letter-spacing: .1em; cursor: pointer; }
-.chat-toggle.hide { transform: scale(0); transition: transform .25s var(--ease); }
 .lines { flex: 1; overflow-y: auto; display: flex; flex-direction: column-reverse; padding: 4px 18px 22px; scrollbar-width: thin; }
 .lines > div { display: flex; flex-direction: column; gap: 14px; }
 .line { --d0: 4px; margin: 0; max-width: 86%; padding: 10px 16px; border-radius: 22px 22px 22px 8px; background: var(--surface); font-size: 16px; align-self: flex-start; box-shadow: var(--sit); }
@@ -378,8 +431,11 @@ input.mono { font-size: 15px; }
 @media (max-width: 700px) {
   body { font-size: 16px; }
   h1 { font-size: 32px; }
-  .page { padding: 40px 16px 120px; }
-  .room-page { display: block; height: auto; padding: 12px 10px 120px; }
+  :scope { --bar-h: 80px; }
+  .bar { padding: 12px 16px 0; }
+  .bar-room { padding-inline: 10px; }
+  .page { padding: calc(var(--bar-h) + 12px) 16px 64px; }
+  .room-page { display: block; height: auto; padding: var(--bar-h) 10px 24px; }
   .scene { margin: 0; padding: 22px 14px 24px; border-radius: 28px; }
   .stage { container-type: normal; }
   .chat { position: fixed; top: 10px; right: 10px; bottom: 10px; z-index: 30; width: calc(100vw - 20px); margin: 0; transform: translateX(calc(100% + 20px)); transition: transform .4s var(--ease); }
@@ -409,8 +465,6 @@ input.mono { font-size: 15px; }
   .bubble h1 { font-size: 22px; }
   .idcard-body { flex-wrap: wrap; }
   .inline-add, .inline-add input { width: 100%; }
-  .dock { left: 14px; bottom: 20px; }
-  .chat-toggle { right: 14px; bottom: 20px; }
 }
 /* Seat menu */
 .seat.menu { z-index: 6; }
@@ -446,10 +500,6 @@ input.mono { font-size: 15px; }
 @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 
 @scope (:root) to (.mg) {
-/* On the story page the menu sits at the top left of the game column and opens downward. */
-.dock.top { position: absolute; top: 24px; bottom: auto; left: max(16px, calc(50% - 264px)); }
-.dock.top .dock-items { top: calc(100% + 16px); bottom: auto; transform-origin: top left; transform: translateY(-8px) scale(.96); }
-.dock.top.open .dock-items { transform: none; }
 .story-page { position: relative; }
 
 .hanko { font: 800 14px/1.1 var(--jp); text-align: center; padding: 6px; }

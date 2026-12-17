@@ -16,7 +16,7 @@ The sign-in page asks who is joining.
 - **Student:** your name, how to say it (Sensei uses this reading to pronounce your name), and the room passphrase when the admin set one. A new name creates a profile.
 - **Admin:** the admin password.
 
-Students see the Room, the Story game, their own Profile, and the Lessons they took part in. The admin also sees Students, Settings, and Logs. Five failed sign-ins from one address in 10 minutes block that address for the rest of the window.
+After you sign in, the main menu shows one tile for each page you can open. Students see the Room, the Story game, their own Profile, and the Lessons they took part in. The admin also sees Students, Settings, and Logs. Five failed sign-ins from one address in 10 minutes block that address for the rest of the window.
 
 A profile holds a name, its reading, a Discord username, goals, and a level on a 15-step scale from Low N5 to High N1. The story lobby starts at your profile level, and a level you pick there is saved to your profile.
 
@@ -43,7 +43,7 @@ The host can turn on a **reading check** in a story lobby, before or after the q
 
 The host can switch the lobby to **Grammar**, pick one point from the N5 to N1 lists, and play JLPT-style blanks and sentence starts instead of a story. Alone in the lobby, **Play solo** gives a short narrated text at your level, played sentence by sentence with the same turn.
 
-The **☰** button in the game opens its menu: how to play, show or hide furigana, leave, and play again. Leaving during a game keeps your seat: your lines are played for you and you keep watching. The host, the first connected player and shown with a crown, can end a running game for everyone, skip a turn, or remove someone in the lobby. The admin can play too, as "Admin".
+The **先** button at the top left of every page opens the main menu, which reaches every page and signs you out. In a story it also has how to play, show or hide furigana, leave, and play again. The **ふ** button at the top right shows or hides furigana. Leaving during a game keeps your seat: your lines are played for you and you keep watching. The host, the first connected player and shown with a crown, can end a running game for everyone, skip a turn, or remove someone in the lobby. The admin can play too, as "Admin".
 
 ## Sensei voice tutor
 

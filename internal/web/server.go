@@ -99,7 +99,10 @@ func (s *Server) Handler() http.Handler {
 		_ = datastar.NewSSE(w, r).Redirect("/login")
 	})
 
-	mux.HandleFunc("GET /{$}", s.auth(false, s.roomPage))
+	mux.HandleFunc("GET /{$}", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) {
+		s.render(w, "home", v, s.engine.Snapshot().Status == "live")
+	}))
+	mux.HandleFunc("GET /room", s.auth(false, s.roomPage))
 	mux.HandleFunc("GET /story", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) { s.render(w, "story", v, nil) }))
 	s.story.Mount(mux, s.player, s.savePlayerLevel)
 	mux.HandleFunc("GET /sse/room", s.auth(false, s.roomStream))
