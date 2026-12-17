@@ -16,9 +16,13 @@ The sign-in page asks who is joining.
 - **Student:** your name, how to say it (Sensei uses this reading to pronounce your name), and the room passphrase when the admin set one. A new name creates a profile.
 - **Admin:** the admin password.
 
-After you sign in, the main menu shows one tile for each page you can open. Students see the Room, the Story game, their own Profile, and the Lessons they took part in. The admin also sees Students, Settings, and Logs. Five failed sign-ins from one address in 10 minutes block that address for the rest of the window.
+After you sign in, the main menu shows one tile for each page you can open. Students see the Room, their own Profile, and the Lessons they took part in. The admin also sees Students, Settings, and Logs. Five failed sign-ins from one address in 10 minutes block that address for the rest of the window.
 
 A profile holds a name, its reading, a Discord username, goals, and a level on a 15-step scale from Low N5 to High N1. The story lobby starts at your profile level, and a level you pick there is saved to your profile.
+
+## The Room
+
+Lessons and stories happen at one table, the Room. Everyone with the Room open has a seat, and so does everyone in the voice call. A faded seat with a slashed headset has the page open but is not in the voice channel. The group does one thing at a time: a story cannot start during a lesson, and a lesson cannot begin during a story. While a story is under way it takes the place of the table, and when it ends, or everyone leaves its lobby, the table comes back.
 
 ## Story game
 
@@ -32,7 +36,7 @@ Offline mock story, solo game, on a phone-sized screen. These screenshots predat
 
 ### How a game works
 
-1. **Join.** Open Story from the menu and press Join. Your level starts at your profile level.
+1. **Join.** In the Room, press **Start a story**. Anyone else in the Room then sees the lobby and presses Join. Your level starts at your profile level.
 2. **Ready vote.** The game starts when 2 or more players are connected and all pressed Ready, or when one player plays solo.
 3. **Generation.** The server writes the story, then the full dialogue, with every line at its speaker's level.
 4. **Briefing.** Each player sees a goal, one thing to teach the others, key words, and a short reading.
@@ -43,7 +47,7 @@ The host can turn on a **reading check** in a story lobby, before or after the q
 
 The host can switch the lobby to **Grammar**, pick one point from the N5 to N1 lists, and play JLPT-style blanks and sentence starts instead of a story. Alone in the lobby, **Play solo** gives a short narrated text at your level, played sentence by sentence with the same turn.
 
-The **先** button at the top left of every page opens the main menu, which reaches every page and signs you out. In a story it also has how to play, show or hide furigana, leave, and play again. The **ふ** button at the top right shows or hides furigana. Leaving during a game keeps your seat: your lines are played for you and you keep watching. The host, the first connected player and shown with a crown, can end a running game for everyone, skip a turn, or remove someone in the lobby. The admin can play too, as "Admin".
+The **先** button at the top left of every page opens the main menu, which reaches every page and signs you out. During a story it also has how to play, show or hide furigana, leave, play again, and back to the table, which ends a finished story for everyone. The **ふ** button at the top right shows or hides furigana. Leaving during a game keeps your seat: your lines are played for you and you keep watching. The host, the first connected player and shown with a crown, can end a running game for everyone, skip a turn, or remove someone in the lobby. The admin can play too, as "Admin".
 
 ## Sensei voice tutor
 
@@ -154,7 +158,7 @@ Every story and every lesson costs model calls on your keys, so set a room passp
 
 ## How it works
 
-- **Server-driven UI.** Each page opens an SSE stream, `/sse/room` for the Room and `/story/stream` for the game. Whenever the state changes, the server re-renders that viewer's part of the page and Datastar morphs it into the DOM. Buttons send small `POST` requests. The browser holds no game or turn logic.
+- **Server-driven UI.** Each page opens an SSE stream. The Room opens two, `/sse/room` for the table and `/story/stream` for the game, and the game stream also tells the table who has the page open. Whenever the state changes, the server re-renders that viewer's part of the page and Datastar morphs it into the DOM. Buttons send small `POST` requests. The browser holds no game or turn logic.
 - **Identity.** A signed cookie holds the viewer's role and profile. The game seats each profile once, so a refresh or a second tab keeps the same seat.
 - **One story room, in memory.** The game has a single global room. Its state is lost on restart. Profiles, settings, notes, and lessons are in SQLite.
 - **Story generation** (`internal/game/llm.go`, `prompts/`): a plan call writes the scenario, characters, briefings, and one beat per line. A script call writes all lines in one pass. Code checks each line (furigana, chunk count for the level, one sentence, valid orders, quiz shape), then a review call checks it, and failed lines are rewritten one at a time.
@@ -165,7 +169,7 @@ Every story and every lesson costs model calls on your keys, so set a room passp
 | Path | Contents |
 |---|---|
 | `main.go` | Starts the store, the tutor engine, and the web server |
-| `internal/web/` | Dashboard: sign-in, Room, Students, Settings, Logs, Lessons, and the Story page. HTML templates, CSS (`app.css` for the dashboard, `game.css` for the game, kept apart with CSS `@scope`), Datastar |
+| `internal/web/` | Dashboard: sign-in, Room, Students, Settings, Logs, Lessons, and the Room, where the Story game also plays. HTML templates, CSS (`app.css` for the dashboard, `game.css` for the game, kept apart with CSS `@scope`), Datastar |
 | `internal/tutor/` | Sensei: Discord voice, turn rotation, Gemini Live and hybrid engines, Fish and Gemini speech, lesson recaps |
 | `internal/store/` | SQLite: settings, profiles, notes, lessons |
 | `internal/game/` | Story game: room state machine, generation, grammar mode, templ views, prompts, mock story |

@@ -470,7 +470,7 @@ func JoinView(v V) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "<div class=\"card pop\"><h1><span class=\"kana\" lang=\"ja\">さんか</span>Join the story</h1>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "<div class=\"card pop\"><h1 class=\"center\"><span class=\"kana\" lang=\"ja\">さんか</span>Join the story</h1>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -549,7 +549,7 @@ func LobbyView(v V) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "<div class=\"card pop\"><h1><span class=\"kana\" lang=\"ja\">まちあい</span>Lobby</h1>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "<div class=\"card pop\"><h1 class=\"center\"><span class=\"kana\" lang=\"ja\">まちあい</span>Lobby</h1>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

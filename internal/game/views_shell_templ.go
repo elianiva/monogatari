@@ -38,7 +38,7 @@ func Guide() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = GuideItem("先", "Menu", "The 先 button at the top left opens the main menu. Besides the other pages, it has how to play, furigana, leaving the game, and playing again. The host (the crown) can also end the game for everyone. If you leave during a game, your turns are played for you and you keep watching.").Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = GuideItem("先", "Menu", "The 先 button at the top left opens the main menu. During a story it also has how to play, furigana, leaving the game, playing again, and going back to the table. The host (the crown) can also end the game for everyone. If you leave during a game, your turns are played for you and you keep watching.").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -196,7 +196,7 @@ func Shell(v V) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var7 = []any{"mg", "mood-" + v.mood(), templ.KV("nofg", v.R.hideFuri[v.Token])}
+			var templ_7745c5c3_Var7 = []any{"mg", "mood-" + v.mood(), templ.KV("nofg", v.R.hideFuri[v.Token]), templ.KV("idle", v.R.idle())}
 			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var7...)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -280,7 +280,17 @@ func Furi(v V) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\" lang=\"ja\" aria-label=\"Show or hide furigana\" title=\"Show or hide furigana\" data-on:click=\"@post('/story/furi')\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			if v.R.idle() {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, " hidden")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, " lang=\"ja\" aria-label=\"Show or hide furigana\" title=\"Show or hide furigana\" data-on:click=\"@post('/story/furi')\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -294,7 +304,7 @@ func Furi(v V) templ.Component {
 			}
 			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, ">ふ</button>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, ">ふ</button>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -321,52 +331,59 @@ func PageMenu(v V) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		ph := v.R.Phase
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "<div id=\"page-menu\" class=\"mm-list\"><button class=\"mm-item\" data-on:click=\"$menu=false;$_guide=true\"><span>❓</span>How to play</button> <button class=\"mm-item\" data-on:click=\"@post('/story/furi')\"><span lang=\"ja\">ふ</span> ")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		if v.R.hideFuri[v.Token] {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "Show furigana")
+		if v.R.idle() {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<div id=\"page-menu\"></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "Hide furigana")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "<div id=\"page-menu\" class=\"mm-list\"><button class=\"mm-item\" data-on:click=\"$menu=false;$_guide=true\"><span>❓</span>How to play</button> <button class=\"mm-item\" data-on:click=\"@post('/story/furi')\"><span lang=\"ja\">ふ</span> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</button> ")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		if ph == "finished" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<button class=\"mm-item\" data-on:click=\"$menu=false;@post('/story/reset')\"><span>🔁</span>Play again</button> ")
+			if v.R.hideFuri[v.Token] {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "Show furigana")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			} else {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "Hide furigana")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</button> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		}
-		if v.Me != nil && ph == "lobby" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "<button class=\"mm-item danger\" data-on:click=\"$menu=false;@post('/story/leave')\"><span>🚪</span>Leave lobby</button> ")
+			if ph == "finished" {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<button class=\"mm-item\" data-on:click=\"$menu=false;@post('/story/reset')\"><span>🔁</span>Play again</button> <button class=\"mm-item\" data-on:click=\"$menu=false;@post('/story/close')\"><span>🪑</span>Back to the table</button> ")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			if v.Me != nil && ph == "lobby" {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<button class=\"mm-item danger\" data-on:click=\"$menu=false;@post('/story/leave')\"><span>🚪</span>Leave lobby</button> ")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			if v.Me != nil && (ph == "generating" || ph == "briefing" || ph == "playing") {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<button class=\"mm-item danger\" data-on:click=\"$menu=false;confirm('Leave the game? Your turns will be played for you.') && @post('/story/leave')\"><span>🚪</span>Leave game</button> ")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			if v.isHost() && (ph == "generating" || ph == "briefing" || ph == "playing") {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<button class=\"mm-item danger\" data-on:click=\"$menu=false;confirm('End the game for everyone?') && @post('/story/abort')\"><span>⏹️</span>End game for everyone</button>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-		}
-		if v.Me != nil && (ph == "generating" || ph == "briefing" || ph == "playing") {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<button class=\"mm-item danger\" data-on:click=\"$menu=false;confirm('Leave the game? Your turns will be played for you.') && @post('/story/leave')\"><span>🚪</span>Leave game</button> ")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-		}
-		if v.isHost() && (ph == "generating" || ph == "briefing" || ph == "playing") {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<button class=\"mm-item danger\" data-on:click=\"$menu=false;confirm('End the game for everyone?') && @post('/story/abort')\"><span>⏹️</span>End game for everyone</button>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</div>")
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
 		}
 		return nil
 	})
@@ -479,7 +496,7 @@ func Outsider(v V) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		} else if v.R.Phase == "playing" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<div class=\"watch\" role=\"status\">👀 You are watching this game</div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<div class=\"watch\" role=\"status\">👀 You are watching this game</div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -493,7 +510,7 @@ func Outsider(v V) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<div class=\"card pop center\"><div class=\"big bob\">📖</div><h2>A story is being written</h2><p class=\"muted\">You can join the next game when this one ends.</p></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "<div class=\"card pop center\"><div class=\"big bob\">📖</div><h2>A story is being written</h2><p class=\"muted\">You can join the next game when this one ends.</p></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

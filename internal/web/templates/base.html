@@ -27,8 +27,8 @@
       <i class="burger" aria-hidden="true"></i>
     </button>
     <div class="bar-tools">
-      {{if eq .Nav "room"}}<button class="bar-btn" data-class:on="$chat" data-on:click="$chat = !$chat" aria-label="Transcript" title="Transcript" lang="ja">会話</button>{{end}}
-      {{if eq .Nav "story"}}<button id="furi" class="bar-btn" aria-label="Show or hide furigana" title="Show or hide furigana" lang="ja">ふ</button>{{end}}
+      {{if eq .Nav "room"}}<button id="furi" class="bar-btn" hidden lang="ja">ふ</button>
+      <button class="bar-btn bar-chat" data-class:on="$chat" data-on:click="$chat = !$chat" aria-label="Transcript" title="Transcript" lang="ja">会話</button>{{end}}
     </div>
     <nav class="main-menu" aria-label="Main menu">
       <div class="mm-who">
@@ -41,7 +41,6 @@
       </div>
       <div class="mm-grid">
         <a href="/room" class="mm-tile c0{{if eq .Nav "room"}} here{{end}}"><b lang="ja">部屋</b>Room</a>
-        <a href="/story" class="mm-tile c5{{if eq .Nav "story"}} here{{end}}"><b lang="ja">物語</b>Story</a>
         <a href="/lessons" class="mm-tile c4{{if or (eq .Nav "lessons") (eq .Nav "lesson")}} here{{end}}"><b lang="ja">授業</b>Lessons</a>
         {{if .Viewer.Admin}}
         <a href="/students" class="mm-tile c1{{if or (eq .Nav "students") (eq .Nav "student")}} here{{end}}"><b lang="ja">生徒</b>Students</a>
@@ -49,7 +48,7 @@
         <a href="/logs" class="mm-tile c3{{if eq .Nav "logs"}} here{{end}}"><b lang="ja">記録</b>Logs</a>
         {{end}}
       </div>
-      {{if eq .Nav "story"}}<div id="page-menu"></div>{{end}}
+      {{if eq .Nav "room"}}<div id="page-menu"></div>{{end}}
     </nav>
   </div>
 </header>

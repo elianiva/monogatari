@@ -63,7 +63,7 @@ templ LogBox(v V) {
 
 templ JoinView(v V) {
 	<div class="card pop">
-		<h1><span class="kana" lang="ja">さんか</span>Join the story</h1>
+		<h1 class="center"><span class="kana" lang="ja">さんか</span>Join the story</h1>
 		@Slider(v.R.prefLv(v.Token))
 		<button class="btn green" data-on:click="@post('/story/join')">Join</button>
 		if msg := v.R.joinErr[v.Token]; msg != "" {
@@ -79,7 +79,7 @@ templ JoinView(v V) {
 
 templ LobbyView(v V) {
 	<div class="card pop">
-		<h1><span class="kana" lang="ja">まちあい</span>Lobby</h1>
+		<h1 class="center"><span class="kana" lang="ja">まちあい</span>Lobby</h1>
 		@Roster(v, true)
 		if v.isHost() {
 			<div class="chips">

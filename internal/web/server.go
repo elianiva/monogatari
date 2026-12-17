@@ -58,11 +58,12 @@ func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword str
 		"json":     toJSON,
 		"contains": strings.Contains,
 		"mod":      func(a, b int) int { return a % b },
+		"add":      func(a, b int) int { return a + b },
 		"usd":      func(v float64) string { return fmt.Sprintf("$%.2f", v) },
 		"when":     func(t time.Time) string { return t.Local().Format("Mon 2 Jan, 15:04") },
 		"mins":     func(a, b time.Time) int { return int(b.Sub(a).Minutes() + 0.5) },
 		"pageLabel": func(nav string) string {
-			return map[string]string{"room": "Room", "story": "Story", "profile": "Profile", "students": "Students", "student": "Students", "settings": "Settings", "logs": "Logs", "lessons": "Lessons", "lesson": "Lessons"}[nav]
+			return map[string]string{"room": "Room", "profile": "Profile", "students": "Students", "student": "Students", "settings": "Settings", "logs": "Logs", "lessons": "Lessons", "lesson": "Lessons"}[nav]
 		},
 		"userSignals": func(u store.User) string {
 			return toJSON(map[string]string{"name": u.Name, "reading": u.Reading, "discord": u.Discord, "level": u.Level, "goals": u.Goals})
@@ -70,6 +71,13 @@ func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword str
 	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err
+	}
+	// One activity at a time: a story cannot start while a lesson runs at the same table.
+	story.Busy = func() string {
+		if eng.Snapshot().Lesson {
+			return "A lesson is running. Start a story when it ends."
+		}
+		return ""
 	}
 	return &Server{store: st, engine: eng, story: story, password: adminPassword, secret: secret, tmpl: tmpl, fails: map[string][]time.Time{}}, nil
 }
@@ -99,11 +107,11 @@ func (s *Server) Handler() http.Handler {
 		_ = datastar.NewSSE(w, r).Redirect("/login")
 	})
 
-	mux.HandleFunc("GET /{$}", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) {
-		s.render(w, "home", v, s.engine.Snapshot().Status == "live")
-	}))
+	mux.HandleFunc("GET /{$}", s.auth(false, s.homePage))
 	mux.HandleFunc("GET /room", s.auth(false, s.roomPage))
-	mux.HandleFunc("GET /story", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) { s.render(w, "story", v, nil) }))
+	mux.HandleFunc("GET /story", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/room", http.StatusMovedPermanently)
+	})
 	s.story.Mount(mux, s.player, s.savePlayerLevel)
 	mux.HandleFunc("GET /sse/room", s.auth(false, s.roomStream))
 	mux.HandleFunc("GET /profile", s.auth(false, s.profilePage))

@@ -255,6 +255,25 @@ func TestFinishedResetByAnyone(t *testing.T) {
 	_ = toks
 }
 
+// The story shares its table with Sensei's lessons: it cannot start during a
+// lesson, and closing a finished story frees the table for everyone.
+func TestTableIsFreedAndGuarded(t *testing.T) {
+	r, _ := playingRoom(2)
+	if r.Idle() {
+		t.Fatal("a running story counts as idle")
+	}
+	r.Phase = "finished"
+	r.Close()
+	if !r.Idle() {
+		t.Fatalf("closing a finished story left phase %s with %d players", r.Phase, len(r.Players))
+	}
+	r.Busy = func() string { return "A lesson is running." }
+	r.Join("cccccccccccccccccccc", "P3")
+	if !r.Idle() || r.joinErr["cccccccccccccccccccc"] == "" {
+		t.Fatal("a story started during a lesson")
+	}
+}
+
 func TestGrammarGameFlow(t *testing.T) {
 	if len(grammarPoints) < 800 {
 		t.Fatalf("only %d grammar points", len(grammarPoints))

@@ -95,6 +95,7 @@ func (room *Room) Mount(mux *http.ServeMux, who func(*http.Request) (Who, bool),
 	post("answer", tok(func(t string, r *http.Request) { room.Answer(t, qint(r, "o")) }))
 	post("next", tok(func(t string, _ *http.Request) { room.Next(t) }))
 	post("reset", func(Who, *http.Request) { room.Reset() })
+	post("close", func(Who, *http.Request) { room.Close() })
 }
 
 func (room *Room) stream(w http.ResponseWriter, r *http.Request, u Who) {

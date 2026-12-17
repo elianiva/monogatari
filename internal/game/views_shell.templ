@@ -10,7 +10,7 @@ templ Guide() {
 			<div class="guide-body">
 				@GuideItem("📝", "Grammar mode", "The host switches the lobby to Grammar and picks one point from the N5 to N1 lists, ordered from most useful. Each turn is a JLPT-style blank with four options, or a sentence start that you finish in your own words. An AI checks your own sentence. Report a bad question with the Report button.")
 				@GuideItem("🧍", "Solo mode", "Alone in the lobby, press Play solo, then Ready. You get a short narrated text instead of a conversation. You read it sentence by sentence: order the words, read aloud, answer the quiz. Everything else works the same.")
-				@GuideItem("先", "Menu", "The 先 button at the top left opens the main menu. Besides the other pages, it has how to play, furigana, leaving the game, and playing again. The host (the crown) can also end the game for everyone. If you leave during a game, your turns are played for you and you keep watching.")
+				@GuideItem("先", "Menu", "The 先 button at the top left opens the main menu. During a story it also has how to play, furigana, leaving the game, playing again, and going back to the table. The host (the crown) can also end the game for everyone. If you leave during a game, your turns are played for you and you keep watching.")
 				@GuideItem("🎙️", "Play on a voice call", "Everyone joins the same voice call, for example on Discord. The app shows the game. You talk to each other.")
 				@GuideItem("📖", "One story, many levels", "An AI writes a short story for your group. Each player is one character. Your lines match your own level, so an N5 and an N2 player can play together.")
 				@GuideItem("🪜", "Your level", "Pick one of 15 steps, from Low N5 to High N1. Low means you just started that level. High means you are close to the next one. Pick honestly: the AI uses it to choose words and grammar.")
@@ -42,7 +42,7 @@ templ GuideItem(icon, title, text string) {
 }
 
 templ Shell(v V) {
-	<main id="app" class={ "mg", "mood-" + v.mood(), templ.KV("nofg", v.R.hideFuri[v.Token]) }>
+	<main id="app" class={ "mg", "mood-" + v.mood(), templ.KV("nofg", v.R.hideFuri[v.Token]), templ.KV("idle", v.R.idle()) }>
 		<div class="shell">
 			{ children... }
 		</div>
@@ -51,12 +51,15 @@ templ Shell(v V) {
 
 // Furi is the furigana switch in the dashboard's top bar.
 templ Furi(v V) {
-	<button id="furi" class={ "bar-btn", templ.KV("dim", v.R.hideFuri[v.Token]) } lang="ja" aria-label="Show or hide furigana" title="Show or hide furigana" data-on:click="@post('/story/furi')">ふ</button>
+	<button id="furi" class={ "bar-btn", templ.KV("dim", v.R.hideFuri[v.Token]) } hidden?={ v.R.idle() } lang="ja" aria-label="Show or hide furigana" title="Show or hide furigana" data-on:click="@post('/story/furi')">ふ</button>
 }
 
 // PageMenu adds the game's actions to the dashboard's main menu.
 templ PageMenu(v V) {
 	{{ ph := v.R.Phase }}
+	if v.R.idle() {
+		<div id="page-menu"></div>
+	} else {
 	<div id="page-menu" class="mm-list">
 		<button class="mm-item" data-on:click="$menu=false;$_guide=true"><span>❓</span>How to play</button>
 		<button class="mm-item" data-on:click="@post('/story/furi')">
@@ -69,6 +72,7 @@ templ PageMenu(v V) {
 		</button>
 		if ph == "finished" {
 			<button class="mm-item" data-on:click="$menu=false;@post('/story/reset')"><span>🔁</span>Play again</button>
+			<button class="mm-item" data-on:click="$menu=false;@post('/story/close')"><span>🪑</span>Back to the table</button>
 		}
 		if v.Me != nil && ph == "lobby" {
 			<button class="mm-item danger" data-on:click="$menu=false;@post('/story/leave')"><span>🚪</span>Leave lobby</button>
@@ -80,6 +84,7 @@ templ PageMenu(v V) {
 			<button class="mm-item danger" data-on:click="$menu=false;confirm('End the game for everyone?') && @post('/story/abort')"><span>⏹️</span>End game for everyone</button>
 		}
 	</div>
+	}
 }
 
 // Root is one frame of the story stream: the game, plus its parts in the top bar.

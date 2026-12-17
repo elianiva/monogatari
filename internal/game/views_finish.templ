@@ -88,13 +88,16 @@ templ FinishedView(v V) {
 	@LogBox(v)
 	<div class="dock">
 		<div class="dock-in">
-			<button class="btn green" data-on:click="@post('/story/reset')">
-				if v.Me != nil {
-					Play again
-				} else {
-					Back to lobby
-				}
-			</button>
+			<div class="dock-btns">
+				<button class="btn back" data-on:click="@post('/story/close')">Back to the table</button>
+				<button class="btn green" data-on:click="@post('/story/reset')">
+					if v.Me != nil {
+						Play again
+					} else {
+						Back to lobby
+					}
+				</button>
+			</div>
 		</div>
 	</div>
 }

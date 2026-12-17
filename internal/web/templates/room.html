@@ -11,6 +11,12 @@
     </div>
   </aside>
 </main>
+{{/* The story game plays at the same table. While a story is under way it replaces the table; #app has the idle class otherwise. */}}
+<div class="story-page" data-signals="{_guide: false, _text: '', _rec: ''}" data-init="@get('/story/stream', {openWhenHidden: true})">
+  <main id="app" class="mg{{if .Data.StoryIdle}} idle{{end}}"></main>
+  <div class="mg">{{guide}}</div>
+</div>
+<script type="module" src="{{asset "record.js"}}"></script>
 {{template "foot" .}}{{end}}
 
 {{/* The SSE stream patches both parts by id. */}}
@@ -23,11 +29,14 @@
   <header class="scene-head">
     <div class="scene-title">
       <span class="status status-{{.Snap.Status}}"><i></i>{{if eq .Snap.Status "live"}}Live{{else if eq .Snap.Status "connecting"}}Connecting{{else}}Offline{{end}}</span>
-      <h1>{{if .Snap.Channel}}{{.Snap.Channel}}{{else}}Room{{end}}</h1>
+      {{with .Snap.Channel}}<h1>{{.}}</h1>{{end}}
       {{if .Snap.Topic}}<span class="topic"><b>話題</b>{{.Snap.Topic}}</span>{{end}}
     </div>
-    {{if .Viewer.Admin}}
+    {{$story := and .StoryIdle (not .Snap.Lesson)}}
+    {{if or .Viewer.Admin $story}}
     <div class="actions">
+      {{if $story}}<button class="btn go" data-on:click="@post('/story/join')">Start a story</button>{{end}}
+      {{if .Viewer.Admin}}
       {{if eq .Snap.Status "offline"}}
       <button class="btn primary" data-on:click="@post('/api/bot/start')">Start bot</button>
       {{else if .Snap.Lesson}}
@@ -45,6 +54,7 @@
       <button class="btn go" data-on:click="@post('/api/bot/begin')" {{if or (ne .Snap.Status "live") (eq .Playing 0)}}disabled{{end}}>Begin lesson</button>
       <button class="btn ghost" data-on:click="@post('/api/bot/stop')">Leave call</button>
       {{end}}
+      {{end}}
     </div>
     {{end}}
   </header>
@@ -53,7 +63,8 @@
   {{if and .Viewer.Admin (ne .Snap.Status "offline")}}<span class="meter" title="This lesson · since the bot joined"><b>{{usd .Snap.LessonUSD}}</b>{{usd .Snap.BotUSD}}</span>{{end}}
 
   <div class="stage">
-  <div class="table" style="--n: {{len .Snap.Participants}}">
+  {{$inCall := len .Snap.Participants}}
+  <div class="table" style="--n: {{add $inCall (len .Online)}}">
     <div class="table-top"></div>
     {{if .Snap.Turn}}<div class="beam" style="--i: {{.TurnIndex}}"></div>{{end}}
     <div class="sun {{if .Snap.TutorSpeaking}}talking{{else if $thinking}}thinking{{end}}">
@@ -82,9 +93,19 @@
       </div>
       {{end}}
     </div>
-    {{end}}{{else}}
-    <div class="table-empty">Nobody's here yet</div>
+    {{end}}{{end}}
+    {{range $j, $u := .Online}}
+    <div class="seat c{{mod (add $j $inCall) 6}} away" style="--i: {{add $j $inCall}}">
+      <span class="seat-pic" title="Not in the voice call"><span class="avatar">{{initials .Name}}</span><span class="offcall" aria-label="Not in the voice call"></span></span>
+      <span class="seat-read">{{.Reading}}</span>
+      <span class="seat-name">{{.Name}}</span>
+      <span class="seat-meta">
+        {{if .Level}}<span class="chip">{{.Level}}</span>{{end}}
+        {{if eq .ID $.MeID}}<span class="you">you</span>{{end}}
+      </span>
+    </div>
     {{end}}
+    {{if and (not .Snap.Participants) (not .Online)}}<div class="table-empty">Nobody's here yet</div>{{end}}
   </div>
   </div>
 

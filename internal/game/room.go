@@ -78,6 +78,9 @@ type Room struct {
 
 	hear func(ctx context.Context, d *LineData, level, pos string, wav []byte) *Pron
 
+	// Busy says why a story cannot start now, such as a lesson at the same table, or "".
+	Busy func() string
+
 	logMu sync.Mutex
 	Logs  []string
 	logT0 time.Time
@@ -165,6 +168,40 @@ func (r *Room) notify() {
 		case ch <- struct{}{}:
 		default:
 		}
+	}
+}
+
+// Idle reports that no story is under way: the lobby is empty.
+func (r *Room) Idle() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.idle()
+}
+
+func (r *Room) idle() bool { return r.Phase == "lobby" && len(r.Players) == 0 }
+
+// Present returns the tokens of everyone with the game's stream open.
+func (r *Room) Present() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]string, 0, len(r.streams))
+	for t := range r.streams {
+		out = append(out, t)
+	}
+	return out
+}
+
+// Watch sends on the channel when the room changes, including who is present.
+// Watching does not count as being present.
+func (r *Room) Watch() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	r.mu.Lock()
+	r.subs[ch] = struct{}{}
+	r.mu.Unlock()
+	return ch, func() {
+		r.mu.Lock()
+		delete(r.subs, ch)
+		r.mu.Unlock()
 	}
 }
 
@@ -271,6 +308,13 @@ func (r *Room) Join(token, name string) {
 		return
 	}
 	delete(r.joinErr, token)
+	if r.Busy != nil {
+		if msg := r.Busy(); msg != "" {
+			r.joinErr[token] = msg
+			r.notify()
+			return
+		}
+	}
 	level, pos := splitLv(r.prefLv(token))
 	if _, p := r.find(token); p != nil {
 		p.Name, p.Level, p.Pos = name, level, pos
@@ -959,6 +1003,18 @@ func (r *Room) Reset() {
 		return
 	}
 	r.toLobby("")
+	r.notify()
+}
+
+// Close ends a finished story for everyone and frees the table.
+func (r *Room) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Phase != "finished" {
+		return
+	}
+	r.toLobby("")
+	r.Players = nil
 	r.notify()
 }
 

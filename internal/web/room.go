@@ -1,6 +1,8 @@
 package web
 
 import (
+	"fmt"
+	"monogatari/internal/store"
 	"monogatari/internal/tutor"
 	"net/http"
 	"time"
@@ -16,14 +18,17 @@ type roomData struct {
 	Percent   int
 	MyTurn    bool
 	MeID      int64
-	TurnIndex int         // seat of the student with the turn, for the pointer
-	Playing   int         // students in the call who are not sitting out
-	Latest    *tutor.Line // newest transcript line, shown as a subtitle
+	TurnIndex int          // seat of the student with the turn, for the pointer
+	Playing   int          // students in the call who are not sitting out
+	Latest    *tutor.Line  // newest transcript line, shown as a subtitle
+	Online    []store.User // students with the page open who are not in the voice call
+	StoryIdle bool         // no story is under way, so the table shows
 }
 
 func (s *Server) roomData(v Viewer) roomData {
 	snap := s.engine.Snapshot()
-	d := roomData{Viewer: v, Snap: snap, MeID: v.UserID}
+	d := roomData{Viewer: v, Snap: snap, MeID: v.UserID, StoryIdle: s.story.Idle()}
+	d.Online = s.online(snap.Participants)
 	for _, p := range snap.Participants {
 		if !p.Out {
 			d.Playing++
@@ -51,8 +56,42 @@ func (s *Server) roomData(v Viewer) roomData {
 	return d
 }
 
+// online returns the students with the room open in a browser who are not
+// already at the table through the voice call.
+func (s *Server) online(inCall []tutor.Participant) []store.User {
+	here := map[string]bool{}
+	for _, t := range s.story.Present() {
+		here[t] = true
+	}
+	for _, p := range inCall {
+		delete(here, fmt.Sprintf("u%d", p.Profile))
+	}
+	users, _ := s.store.Users()
+	var out []store.User
+	for _, u := range users {
+		if here[fmt.Sprintf("u%d", u.ID)] {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
 func (s *Server) roomPage(w http.ResponseWriter, r *http.Request, v Viewer) {
 	s.render(w, "room", v, s.roomData(v))
+}
+
+// homePage is the main menu. The Room cell names what is happening at the table.
+func (s *Server) homePage(w http.ResponseWriter, r *http.Request, v Viewer) {
+	snap, now := s.engine.Snapshot(), ""
+	switch {
+	case snap.Lesson:
+		now = "Lesson"
+	case !s.story.Idle():
+		now = "Story"
+	case snap.Status == "live":
+		now = "Live"
+	}
+	s.render(w, "home", v, now)
 }
 
 // roomStream pushes the room whenever the engine changes, at most every 150 ms,
@@ -61,6 +100,8 @@ func (s *Server) roomStream(w http.ResponseWriter, r *http.Request, v Viewer) {
 	sse := datastar.NewSSE(w, r)
 	changes, unsub := s.engine.Subscribe()
 	defer unsub()
+	story, unwatch := s.story.Watch()
+	defer unwatch()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	last := ""
@@ -76,6 +117,7 @@ func (s *Server) roomStream(w http.ResponseWriter, r *http.Request, v Viewer) {
 		case <-r.Context().Done():
 			return
 		case <-changes:
+		case <-story:
 		case <-tick.C:
 		}
 		time.Sleep(150 * time.Millisecond)
@@ -92,7 +134,9 @@ func (s *Server) botAction(w http.ResponseWriter, r *http.Request, v Viewer) {
 	case "stop":
 		s.engine.Stop()
 	case "begin":
-		if err := s.engine.Begin(); err != nil {
+		if !s.story.Idle() {
+			s.toast(sse, "Finish the story first.", true)
+		} else if err := s.engine.Begin(); err != nil {
 			s.toast(sse, err.Error(), true)
 		}
 	case "end":
