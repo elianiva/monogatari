@@ -143,7 +143,7 @@ Sensei's settings, keys, prompt, voices, and topics live in the dashboard's Sett
 | `BASE_URL` | `https://ai.naufal.work` | Base URL for `custom`, an OpenAI-compatible proxy. `/v1` is added when missing |
 | `AUTH_TOKEN` | none | Token for `custom`, on `gemini-3.8-flash` by default |
 | `MODELS` | per provider | Comma-separated story model ids. Retries rotate through the list |
-| `PROVIDER` | `stepfun` | OpenRouter upstream provider to pin. Empty turns pinning off |
+| `PROVIDER` | `stepfun` | OpenRouter upstream provider to pin. `off` turns pinning off |
 | `REASONING` | `low` | Reasoning effort on OpenRouter. `off` omits it |
 | `JUDGE` | on | `off` skips the story review call for each line. On the Gemini free tier, which allows 5 requests a minute per model, this halves the calls |
 | `GRAMMAR_CACHE_DIR` | `data/grammar` | Where grammar-mode exercises are cached |
@@ -179,7 +179,7 @@ make check   # what CI runs: generated files, go.mod, format, lint, tests, scrip
 
 CI (`.github/workflows/ci.yml`) runs the same checks as parallel jobs. Run `make tools` and `scripts/install-native.sh` once.
 
-The tests cover the game's turn flow, auto-play and scoring, ready votes, host powers, the game cap, page privacy, and line checks. They also cover Sensei's turn rotation, answer endings, coaching notes, and audio stretching, and the sign-in passphrase and failure limit. Prompt quality and real Discord calls are not covered: play a game and read its log (**Show log** on the loading screen), or run a lesson and read the Logs page.
+The tests cover the game's turn flow, auto-play and scoring, ready votes, host powers, the game cap, page privacy, and line checks. They also cover Sensei's turn rotation, answer endings, coaching notes, and audio stretching, the sign-in passphrase and failure limit, and the database upgrades that run when the server starts. Prompt quality and real Discord calls are not covered: play a game and read its log (**Show log** on the loading screen), or run a lesson and read the Logs page.
 
 ## Deployment notes
 

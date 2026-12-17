@@ -56,6 +56,10 @@ func ConfigFromEnv(getenv func(string) string) Config {
 		return d
 	}
 	maxGames, _ := strconv.Atoi(getenv("MAX_GAMES_PER_HOUR"))
+	pin := or("PROVIDER", "stepfun")
+	if pin == "off" {
+		pin = ""
+	}
 	return Config{
 		Provider:        getenv("LLM_PROVIDER"),
 		OpenRouterKey:   getenv("OPENROUTER_API_KEY"),
@@ -65,7 +69,7 @@ func ConfigFromEnv(getenv func(string) string) Config {
 		AuthToken:       getenv("AUTH_TOKEN"),
 		BaseURL:         or("LLM_BASE_URL", getenv("BASE_URL")),
 		Models:          getenv("MODELS"),
-		Pin:             or("PROVIDER", "stepfun"),
+		Pin:             pin,
 		Reasoning:       or("REASONING", "low"),
 		Judge:           getenv("JUDGE") != "off",
 		GrammarCacheDir: or("GRAMMAR_CACHE_DIR", "data/grammar"),

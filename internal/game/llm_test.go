@@ -84,6 +84,14 @@ func TestPickAdapter(t *testing.T) {
 	}
 }
 
+func TestOpenRouterPin(t *testing.T) {
+	for _, c := range []struct{ env, want string }{{"", "stepfun"}, {"chutes", "chutes"}, {"off", ""}} {
+		if got := fromEnv(map[string]string{"PROVIDER": c.env}).Pin; got != c.want {
+			t.Errorf("PROVIDER=%q: pin %q, want %q", c.env, got, c.want)
+		}
+	}
+}
+
 func TestCustomAdapterURL(t *testing.T) {
 	cases := []struct{ base, want string }{
 		{"", "https://ai.naufal.work/v1/chat/completions"},
