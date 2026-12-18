@@ -86,7 +86,8 @@ type Room struct {
 	Logs  []string
 	logT0 time.Time
 
-	w *writer
+	w   *writer
+	cfg Config
 }
 
 // New returns the story room, in the lobby. The game has one room per process.
@@ -99,7 +100,7 @@ func New(c Config) *Room {
 	if c.MaxGamesPerHour > 0 {
 		r.MaxGames = c.MaxGamesPerHour
 	}
-	r.w = newWriter(c, r.logf)
+	r.w, r.cfg = newWriter(c, r.logf), c
 	r.hearKey = c.HearKey
 	r.hear = (&hearer{key: c.HearKey, logf: r.logf}).judge
 	return r
@@ -113,8 +114,15 @@ func (r *Room) readCheck() string {
 	return r.ReadCheck
 }
 
-// Writer names the story writer's provider and models, for the startup log.
+// Writer names the story writer's provider and models, for the log.
 func (r *Room) Writer() string { return r.w.describe() }
+
+// Online reports whether the story writer has a key, so it does not play the offline mock.
+func (r *Room) Online() bool { return !r.w.offline() }
+
+// SetKeys switches the story writer, which also annotates readings, to the keys the admin
+// saved. Stories and readings already being written finish with the old ones.
+func (r *Room) SetKeys(k Keys) { r.w.use(r.cfg.withKeys(k)) }
 
 // logf writes a line to the process log and to the game's own log.
 func (r *Room) logf(format string, a ...any) {

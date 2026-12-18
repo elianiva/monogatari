@@ -82,6 +82,11 @@ func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword str
 	reader.OnFinish = s.saveLookups
 	s.drills.OnGrade = s.saveMistakes
 	s.drills.Voice = eng.Say
+	set, err := st.Settings()
+	if err != nil {
+		return nil, err
+	}
+	story.SetKeys(writerKeys(set))
 	return s, nil
 }
 

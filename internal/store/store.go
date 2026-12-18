@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +32,18 @@ type Settings struct {
 	Topics       string // conversation topics, one per line
 	Passphrase   string // students must enter it to sign in, when set
 	Live         Live
+
+	// The story writer, which also annotates readings.
+	OpenRouterKey string
+	OpenCodeKey   string
+	SubQKey       string
+	ProxyToken    string // custom: the token for an OpenAI-compatible proxy
+	ProxyURL      string // custom: the proxy's base URL
+	StoryModel    string // "provider:model", such as "gemini:gemini-4-hydrogen"; empty is Auto
 }
+
+// secrets are the settings a blank form field keeps instead of clearing.
+var secrets = []string{"discord_token", "gemini_key", "fish_key", "openrouter_key", "opencode_key", "subq_key", "proxy_token"}
 
 // Live holds the optional Gemini Live knobs. An empty string or false means
 // "use the model's default", so nothing is sent for it.
@@ -324,6 +336,13 @@ func (s *Store) Settings() (Settings, error) {
 		Passphrase:   m["room_passphrase"],
 		TurnSeconds:  turn,
 		SilenceMs:    silence,
+
+		OpenRouterKey: m["openrouter_key"],
+		OpenCodeKey:   m["opencode_key"],
+		SubQKey:       m["subq_key"],
+		ProxyToken:    m["proxy_token"],
+		ProxyURL:      m["proxy_url"],
+		StoryModel:    m["story_model"],
 	}, rows.Err()
 }
 
@@ -343,7 +362,7 @@ func (s *Store) Set(kv map[string]string) error {
 	}
 	defer func() { _ = tx.Rollback() }() // a no-op after Commit
 	for k, v := range kv {
-		if (k == "discord_token" || k == "gemini_key" || k == "fish_key") && strings.TrimSpace(v) == "" {
+		if slices.Contains(secrets, k) && strings.TrimSpace(v) == "" {
 			continue
 		}
 		if _, err := tx.Exec(`INSERT INTO settings(key, value) VALUES(?, ?)

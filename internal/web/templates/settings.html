@@ -129,8 +129,35 @@
       </div>
     </details>
 
+    <details class="step c1">
+      <summary><span class="step-num">6</span><span class="step-title">Stories and reading</span><span class="chip {{if .WriterReady}}ok{{else}}todo{{end}}">{{if .WriterReady}}Ready{{else}}Offline{{end}}</span></summary>
+      <div class="step-body">
+        <label class="field"><span>Model</span>
+          <select data-bind="storyModel">
+            <option value="">Auto</option>
+            {{range .StoryModels}}<optgroup label="{{.Name}}">{{$p := .Provider}}{{range .Models}}<option value="{{$p}}:{{.ID}}">{{.Name}}</option>{{end}}</optgroup>{{end}}
+          </select>
+        </label>
+        <label class="field"><span>OpenRouter API key</span>
+          <input type="password" data-bind="openrouterKey" placeholder="{{if .HasOpenRouterKey}}Saved{{end}}" autocomplete="off">
+        </label>
+        <label class="field"><span>OpenCode Go API key</span>
+          <input type="password" data-bind="opencodeKey" placeholder="{{if .HasOpenCodeKey}}Saved{{end}}" autocomplete="off">
+        </label>
+        <label class="field"><span>SubQ API key</span>
+          <input type="password" data-bind="subqKey" placeholder="{{if .HasSubQKey}}Saved{{end}}" autocomplete="off">
+        </label>
+        <div class="row">
+          <label class="field"><span>Proxy URL</span><input data-bind="proxyUrl" class="mono" placeholder="https://ai.naufal.work" autocomplete="off" spellcheck="false"></label>
+          <label class="field"><span>Proxy token</span>
+            <input type="password" data-bind="proxyToken" placeholder="{{if .HasProxyToken}}Saved{{end}}" autocomplete="off">
+          </label>
+        </div>
+      </div>
+    </details>
+
     <details class="step c4">
-      <summary><span class="step-num">6</span><span class="step-title">Advanced</span></summary>
+      <summary><span class="step-num">7</span><span class="step-title">Advanced</span></summary>
       <div class="step-body">
         <h3 class="group">Sampling</h3>
         <div class="row three">

@@ -441,7 +441,8 @@ func (w *writer) verifyChoice(ctx context.Context, g *Grammar, e *Exercise) erro
 	if err != nil {
 		return nil //nolint:nilerr // a broken review prompt must not reject a question that passed the checks
 	}
-	txt, err := w.chatAuto(ctx, w.models[0], []map[string]string{{"role": "user", "content": prompt}})
+	_, models := w.backend()
+	txt, err := w.chatAuto(ctx, models[0], []map[string]string{{"role": "user", "content": prompt}})
 	if err != nil {
 		w.logf("question review skipped: %v", err)
 		return nil
@@ -474,8 +475,9 @@ func (w *writer) judgeWrite(ctx context.Context, g *Grammar, e *Exercise, answer
 		return unchecked
 	}
 	var last error
+	_, models := w.backend()
 	for attempt := range 2 {
-		txt, err := w.chatAuto(ctx, w.models[attempt%len(w.models)], []map[string]string{{"role": "user", "content": prompt}})
+		txt, err := w.chatAuto(ctx, models[attempt%len(models)], []map[string]string{{"role": "user", "content": prompt}})
 		if err != nil {
 			last = err
 			continue

@@ -79,12 +79,36 @@ func ConfigFromEnv(getenv func(string) string) Config {
 	}
 }
 
-// UseGeminiKey makes the story writer use Gemini with key when the
-// configuration names no provider and no key.
-func (c *Config) UseGeminiKey(key string) {
-	if c.Provider == "" && c.OpenRouterKey == "" && c.GeminiKey == "" && c.OpenCodeKey == "" && c.SubQKey == "" && c.AuthToken == "" {
-		c.GeminiKey = key
+// Keys are the story writer's credentials and model, which the admin saves in Settings.
+// Without a provider, LLM_PROVIDER or else the first key set picks the backend.
+type Keys struct {
+	OpenRouter, Gemini, OpenCode, SubQ, Token, BaseURL string
+	Provider, Model                                    string // the admin's pick from StoryModels; empty is Auto
+}
+
+// withKeys returns c with its credentials replaced by k, and its backend and model by the admin's pick.
+func (c Config) withKeys(k Keys) Config {
+	c.OpenRouterKey, c.GeminiKey, c.OpenCodeKey, c.SubQKey, c.AuthToken, c.BaseURL =
+		k.OpenRouter, k.Gemini, k.OpenCode, k.SubQ, k.Token, k.BaseURL
+	if k.Provider != "" {
+		c.Provider, c.Models = k.Provider, k.Model
 	}
+	return c
+}
+
+// StoryModel is one model the admin can pick for stories and reading.
+type StoryModel struct{ ID, Name string }
+
+// StoryModels are the models to pick from, by provider, in the order Auto tries the providers.
+var StoryModels = []struct {
+	Provider, Name string
+	Models         []StoryModel
+}{
+	{"openrouter", "OpenRouter", []StoryModel{{"deepseek/deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash"}}},
+	{"gemini", "Gemini", []StoryModel{{"gemini-4-hydrogen", "Gemini 4 Hydrogen"}, {"gemini-3.6-flash", "Gemini 3.6 Flash"}, {"gemini-3.5-flash", "Gemini 3.5 Flash"}}},
+	{"opencode-go", "OpenCode Go", []StoryModel{{"longcat-2.5-free", "LongCat 2.5 Free"}}},
+	{"subq", "SubQ", []StoryModel{{"subq-savant-1.4", "SubQ Savant 1.4"}}},
+	{"custom", "Custom proxy", []StoryModel{{"gemini-3.8-flash", "Gemini 3.8 Flash"}}},
 }
 
 // adapter is one LLM backend: where to send the request, how to authenticate, and the request
@@ -202,6 +226,7 @@ func newSessionID() string {
 // writer writes stories and grammar questions with one backend. Without a key it returns the
 // offline mock content.
 type writer struct {
+	mu       sync.RWMutex // guards llm and models, which change when the admin saves new keys
 	llm      adapter
 	models   []string
 	judge    bool
@@ -212,9 +237,8 @@ type writer struct {
 }
 
 func newWriter(c Config, logf func(string, ...any)) *writer {
-	a := pickAdapter(c)
 	w := &writer{
-		llm: a, models: splitModels(c.Models, a.defaultModel), judge: c.Judge, logf: logf,
+		judge: c.Judge, logf: logf,
 		http: &http.Client{Timeout: 150 * time.Second, Transport: &http.Transport{
 			ForceAttemptHTTP2:   true,
 			MaxIdleConns:        32,
@@ -223,22 +247,49 @@ func newWriter(c Config, logf func(string, ...any)) *writer {
 			TLSHandshakeTimeout: 10 * time.Second,
 		}},
 	}
-	if a.timeout > 0 {
-		w.http.Timeout = a.timeout
-	}
+	w.use(c)
 	w.cache = newExStore(c.GrammarCacheDir, logf)
 	return w
 }
 
-// offline reports whether the writer plays the mock content.
-func (w *writer) offline() bool { return w.llm.key == "" }
+// use switches the writer to the backend c picks. Calls already under way finish with the old one.
+func (w *writer) use(c Config) {
+	a := pickAdapter(c)
+	w.mu.Lock()
+	w.llm, w.models = a, splitModels(c.Models, a.defaultModel)
+	w.mu.Unlock()
+}
 
-// describe names the story writer's provider and models, for the startup log.
-func (w *writer) describe() string {
-	if w.offline() {
-		return fmt.Sprintf("no usable LLM key (%s): using the offline mock story", w.llm.keyEnv)
+// backend returns the current backend and its models.
+func (w *writer) backend() (adapter, []string) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.llm, w.models
+}
+
+// client is the HTTP client for a, with a's own timeout when it has one.
+func (w *writer) client(a adapter) *http.Client {
+	if a.timeout == 0 {
+		return w.http
 	}
-	return fmt.Sprintf("%s: models %v, judge %v", w.llm.name, w.models, w.judge)
+	c := *w.http
+	c.Timeout = a.timeout
+	return &c
+}
+
+// offline reports whether the writer plays the mock content.
+func (w *writer) offline() bool {
+	a, _ := w.backend()
+	return a.key == ""
+}
+
+// describe names the story writer's provider and models, for the log.
+func (w *writer) describe() string {
+	a, models := w.backend()
+	if a.key == "" {
+		return fmt.Sprintf("no usable LLM key (%s): using the offline mock story", a.keyEnv)
+	}
+	return fmt.Sprintf("%s: models %v, judge %v", a.name, models, w.judge)
 }
 
 func splitModels(s, def string) []string {
@@ -290,8 +341,8 @@ func (a adapter) request(ctx context.Context, model string, msgs []map[string]st
 }
 
 func (w *writer) chat(ctx context.Context, model string, msgs []map[string]string, jsonMode bool) (string, error) {
-	a := w.llm
-	resp, err := w.http.Do(a.request(ctx, model, msgs, jsonMode, false))
+	a, _ := w.backend()
+	resp, err := w.client(a).Do(a.request(ctx, model, msgs, jsonMode, false))
 	if err != nil {
 		return "", err
 	}
@@ -348,8 +399,8 @@ func (w *writer) chatStream(ctx context.Context, model string, msgs []map[string
 }
 
 func (w *writer) streamOnce(ctx context.Context, model string, msgs []map[string]string, jsonMode bool, onDelta func(string)) error {
-	a := w.llm
-	resp, err := w.http.Do(a.request(ctx, model, msgs, jsonMode, true))
+	a, _ := w.backend()
+	resp, err := w.client(a).Do(a.request(ctx, model, msgs, jsonMode, true))
 	if err != nil {
 		return err
 	}
@@ -449,8 +500,9 @@ func extractJSON(s string) string {
 func generate[T any](ctx context.Context, w *writer, name, prompt string, check func(*T) error) (*T, error) {
 	var feedback string
 	var last error
+	_, models := w.backend()
 	for attempt := range 4 {
-		model := w.models[attempt%len(w.models)]
+		model := models[attempt%len(models)]
 		msgs := []map[string]string{{"role": "user", "content": prompt}}
 		if feedback != "" {
 			msgs = append(msgs, map[string]string{"role": "user", "content": "Your previous JSON was rejected: " + feedback + ". Return the corrected JSON only."})
@@ -572,7 +624,8 @@ func (w *writer) judgeLine(ctx context.Context, d *LineData, level string, solo 
 	if err != nil {
 		return nil //nolint:nilerr // a broken review prompt must not reject a line that passed the checks
 	}
-	txt, err := w.chatAuto(ctx, w.models[0], []map[string]string{{"role": "user", "content": prompt}})
+	_, models := w.backend()
+	txt, err := w.chatAuto(ctx, models[0], []map[string]string{{"role": "user", "content": prompt}})
 	if err != nil {
 		w.logf("judge skipped: %v", err)
 		return nil
@@ -676,8 +729,9 @@ func (w *writer) genScript(ctx context.Context, plan *Plan, ps []PlayerInfo, don
 	}
 	seen := 0
 	if prompt != "" {
+		_, models := w.backend()
 		for attempt := 0; attempt < 2 && seen == 0; attempt++ {
-			model := w.models[attempt%len(w.models)]
+			model := models[attempt%len(models)]
 			t0 := time.Now()
 			var sp objSplit
 			err := w.chatStream(ctx, model, []map[string]string{{"role": "user", "content": prompt}}, func(delta string) {

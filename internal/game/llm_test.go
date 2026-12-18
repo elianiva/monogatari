@@ -84,6 +84,25 @@ func TestPickAdapter(t *testing.T) {
 	}
 }
 
+// Keys saved in Settings replace the environment's backend while the app runs.
+func TestSetKeysSwitchesTheWriter(t *testing.T) {
+	r := New(fromEnv(map[string]string{"OPENROUTER_API_KEY": "env-key", "MODELS": "m1"}))
+	r.SetKeys(Keys{SubQ: "sq-key"})
+	a, models := r.w.backend()
+	if a.name != "subq" || a.key != "sq-key" || !slices.Equal(models, []string{"m1"}) {
+		t.Fatalf("got %s with key %q and models %v, want subq with sq-key and the MODELS list", a.name, a.key, models)
+	}
+	// A picked model beats Auto's key order and MODELS.
+	r.SetKeys(Keys{OpenRouter: "or-key", Gemini: "g-key", Provider: "gemini", Model: "gemini-4-hydrogen"})
+	if a, models := r.w.backend(); a.name != "gemini" || a.key != "g-key" || !slices.Equal(models, []string{"gemini-4-hydrogen"}) {
+		t.Fatalf("got %s with key %q and models %v, want gemini with g-key on gemini-4-hydrogen", a.name, a.key, models)
+	}
+	r.SetKeys(Keys{})
+	if r.Online() {
+		t.Fatal("with no saved keys the writer must play the offline mock")
+	}
+}
+
 func TestOpenRouterPin(t *testing.T) {
 	for _, c := range []struct{ env, want string }{{"", "stepfun"}, {"chutes", "chutes"}, {"off", ""}} {
 		if got := fromEnv(map[string]string{"PROVIDER": c.env}).Pin; got != c.want {

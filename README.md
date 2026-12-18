@@ -155,7 +155,7 @@ The generated `*_templ.go` files are committed, so building does not need templ.
 
 ## Configuration
 
-Sensei's settings, keys, prompt, voices, and topics live in the dashboard's Settings page and are saved in the database. The server itself reads these environment variables.
+Sensei's settings, every API key, prompt, voices, and topics live in the dashboard's Settings page and are saved in the database. A key saved in Settings applies to the next story or reading without a restart. The server itself reads these environment variables. A key in the environment fills its setting only until the admin saves one.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -163,18 +163,18 @@ Sensei's settings, keys, prompt, voices, and topics live in the dashboard's Sett
 | `DB_PATH` | `monogatari.db` | SQLite file for settings, students, notes, and lessons |
 | `ADMIN_PASSWORD` | random, printed at start | Admin sign-in |
 | `ROOM_PASSPHRASE` | none | Fills the room passphrase until the admin saves one in Settings → Room. Students must enter it to sign in. Without one, anyone with the link can sign in as a student and start stories |
-| `GEMINI_API_KEY` | none | Fills Sensei's Gemini key when Settings has none. Also used for stories when no other story key is set. `GOOGLE_API_KEY` works too |
+| `GEMINI_API_KEY` | none | Fills the Gemini key when Settings has none. Sensei, the reading check, Speak, and the `gemini` story provider use it. `GOOGLE_API_KEY` works too |
 | `DISCORD_TOKEN` | none | Fills the bot token when Settings has none |
 | `FISH_API_KEY` | none | Fills the Fish Audio key when Settings has none |
 | `SENSEI_LOG` | info | `debug` logs Discord voice and DAVE detail |
 | `MAX_GAMES_PER_HOUR` | `10` | Cap on stories started per hour |
-| `LLM_PROVIDER` | auto | Story writer: `openrouter`, `gemini`, `opencode-go`, `subq`, or `custom`. Empty uses whichever key is set. When none is set, the Gemini key from Settings is used |
-| `OPENROUTER_API_KEY` | none | Stories through OpenRouter |
-| `OPENCODE_API_KEY` | none | Stories through OpenCode Go, on `longcat-2.5-free` by default |
-| `SUBQ_API_KEY` | none | Stories through SubQ Savant (`subq-savant-1.4`). `REASONING` sets its effort: `low` (default), `high`, or `max` |
-| `BASE_URL` | `https://ai.naufal.work` | Base URL for `custom`, an OpenAI-compatible proxy. `/v1` is added when missing |
-| `AUTH_TOKEN` | none | Token for `custom`, on `gemini-3.8-flash` by default |
-| `MODELS` | per provider | Comma-separated story model ids. Retries rotate through the list |
+| `LLM_PROVIDER` | auto | Story writer when Settings → Stories and reading → Model is Auto: `openrouter`, `gemini`, `opencode-go`, `subq`, or `custom`. Empty uses the first key saved in Settings, in that order |
+| `OPENROUTER_API_KEY` | none | Fills the OpenRouter key: stories and reading through OpenRouter |
+| `OPENCODE_API_KEY` | none | Fills the OpenCode Go key, on `longcat-2.5-free` by default |
+| `SUBQ_API_KEY` | none | Fills the SubQ key, on SubQ Savant (`subq-savant-1.4`). `REASONING` sets its effort: `low` (default), `high`, or `max` |
+| `BASE_URL` | `https://ai.naufal.work` | Fills the proxy URL for `custom`, an OpenAI-compatible proxy. `/v1` is added when missing |
+| `AUTH_TOKEN` | none | Fills the proxy token for `custom`, on `gemini-3.8-flash` by default |
+| `MODELS` | per provider | Comma-separated story model ids when the Settings model is Auto. Retries rotate through the list |
 | `PROVIDER` | `stepfun` | OpenRouter upstream provider to pin. `off` turns pinning off |
 | `REASONING` | `low` | Reasoning effort on OpenRouter. `off` omits it |
 | `JUDGE` | on | `off` skips the story review call for each line. On the Gemini free tier, which allows 5 requests a minute per model, this halves the calls |

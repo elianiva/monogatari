@@ -72,10 +72,10 @@ func TestOpenKeepsAnEditedPrompt(t *testing.T) {
 // The settings form sends secrets blank to keep them, but other fields blank to clear them.
 func TestSetKeepsBlankSecrets(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "set.db"))
-	if err := s.Set(map[string]string{"gemini_key": "g-key", "focus": "て-form"}); err != nil {
+	if err := s.Set(map[string]string{"gemini_key": "g-key", "openrouter_key": "or-key", "focus": "て-form"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Set(map[string]string{"gemini_key": "  ", "focus": ""}); err != nil {
+	if err := s.Set(map[string]string{"gemini_key": "  ", "openrouter_key": "", "focus": ""}); err != nil {
 		t.Fatal(err)
 	}
 	set, err := s.Settings()
@@ -84,6 +84,9 @@ func TestSetKeepsBlankSecrets(t *testing.T) {
 	}
 	if set.GeminiKey != "g-key" {
 		t.Errorf("gemini key = %q, want it kept", set.GeminiKey)
+	}
+	if set.OpenRouterKey != "or-key" {
+		t.Errorf("openrouter key = %q, want it kept", set.OpenRouterKey)
 	}
 	if set.Focus != "" {
 		t.Errorf("focus = %q, want it cleared", set.Focus)
