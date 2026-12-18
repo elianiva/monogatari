@@ -72,3 +72,22 @@ func (s *Server) saveLookups(byToken map[string][]game.RWord) {
 		}
 	}
 }
+
+// saveMistakes keeps a graded drill's worst mistakes on the student's profile to review.
+func (s *Server) saveMistakes(tok, kind string, g *game.DrillGrade) {
+	id, err := strconv.ParseInt(strings.TrimPrefix(tok, "u"), 10, 64)
+	if err != nil || !strings.HasPrefix(tok, "u") {
+		return // the admin has no profile
+	}
+	saved := 0
+	for _, m := range g.Mistakes {
+		if m.Said == "" || saved == 5 {
+			continue // a silent answer has nothing to correct
+		}
+		saved++
+		note := fmt.Sprintf("Speaking drill (%s): said %s. %s", kind, m.Said, m.Why)
+		if err := s.store.AddNote(id, store.Note{Target: m.Fix, Outcome: store.ReviewOutcome, Note: note}); err != nil {
+			return
+		}
+	}
+}

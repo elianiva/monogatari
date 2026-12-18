@@ -1,0 +1,110 @@
+package game
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+// testDrills returns drills whose model calls are fakes. grades feeds the
+// grader one result per call: a score, or -1 for a failure.
+func testDrills(grades ...int) (*Drills, *[]*drill) {
+	g := newRoom().NewDrills()
+	g.key = func() string { return "k" }
+	g.prompt = func(_ context.Context, kind string, _ int) ([]DrillItem, error) {
+		return []DrillItem{{Prompt: "話題"}}, nil
+	}
+	var seen []*drill
+	g.grade = func(_ context.Context, d *drill) (*DrillGrade, error) {
+		seen = append(seen, d)
+		s := grades[0]
+		grades = grades[1:]
+		if s < 0 {
+			return nil, errors.New("down")
+		}
+		return &DrillGrade{Score: s, Verdict: "v"}, nil
+	}
+	return g, &seen
+}
+
+func waitPhase(t *testing.T, g *Drills, phase string) *drill {
+	t.Helper()
+	for range 200 {
+		g.mu.Lock()
+		d := g.ds["u1"]
+		ok := d != nil && d.Phase == phase
+		g.mu.Unlock()
+		if ok {
+			return d
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("phase never became %q", phase)
+	return nil
+}
+
+func TestPressureSetGradesAfterThirdRound(t *testing.T) {
+	g, seen := testDrills(-1, 40, 55)
+	clip := make([]byte, 44+32000*2) // two seconds
+	g.Start("u1", "pressure", 4, 0)
+	d := waitPhase(t, g, "ready")
+	if len(d.Secs) != 3 || d.Secs[0] <= d.Secs[2] {
+		t.Fatalf("rounds = %v, want three shrinking rounds", d.Secs)
+	}
+	g.Clip("u1", 1, clip) // out of order: ignored
+	g.Clip("u1", 0, clip)
+	g.Clip("u1", 1, clip)
+	if d.Phase != "ready" {
+		t.Fatalf("graded after %d of 3 rounds", d.Cur())
+	}
+	g.Clip("u1", 2, clip)
+	d = waitPhase(t, g, "result")
+	if d.Grade != nil || d.Err == "" {
+		t.Fatalf("a failed grade must show an error, got %+v", d.Grade)
+	}
+	if got := (*seen)[0]; len(got.Clips) != 3 || got.item(2).Prompt != "話題" || got.Spoke[0] != 2 {
+		t.Fatalf("grader got %d clips, item %q, spoke %v", len(got.Clips), got.item(2).Prompt, got.Spoke)
+	}
+
+	g.Regrade("u1")
+	d = waitPhase(t, g, "result")
+	if d.Grade == nil || d.Grade.Score != 40 {
+		t.Fatalf("regrade = %+v, want 40", d.Grade)
+	}
+
+	g.Retry("u1")
+	if d.Phase != "ready" || d.Cur() != 0 || d.Prev != 40 || d.Items[0].Prompt != "話題" {
+		t.Fatalf("retry: phase %s, clip %d, prev %d", d.Phase, d.Cur(), d.Prev)
+	}
+}
+
+func TestDrillNeedsKeyAndIgnoresStaleGrade(t *testing.T) {
+	g, _ := testDrills(70)
+	g.key = func() string { return "" }
+	g.Start("u1", "talk", 0, 30)
+	if d := g.ds["u1"]; d.Phase != "setup" || d.Err == "" {
+		t.Fatalf("without a key: phase %s, err %q", d.Phase, d.Err)
+	}
+
+	g.key = func() string { return "k" }
+	block := make(chan struct{})
+	g.grade = func(context.Context, *drill) (*DrillGrade, error) {
+		<-block
+		return &DrillGrade{Score: 70, Verdict: "v"}, nil
+	}
+	g.Start("u1", "talk", 0, 30)
+	d := waitPhase(t, g, "ready")
+	if d.Secs[0] != 30 {
+		t.Fatalf("talk length = %d, want 30", d.Secs[0])
+	}
+	g.Clip("u1", 0, make([]byte, 100))
+	g.Setup("u1") // the student quits while grading runs
+	close(block)
+	time.Sleep(20 * time.Millisecond)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if d.Phase != "setup" || d.Grade != nil {
+		t.Fatalf("a stale grade landed: phase %s", d.Phase)
+	}
+}

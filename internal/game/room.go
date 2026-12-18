@@ -76,7 +76,8 @@ type Room struct {
 	Pron    *Pron    // story mode: the judge's verdict on the reading aloud
 	Reports map[string]bool
 
-	hear func(ctx context.Context, d *LineData, level, pos string, wav []byte) *Pron
+	hear    func(ctx context.Context, d *LineData, level, pos string, wav []byte) *Pron
+	hearKey func() string // the Gemini key for the judge and the speaking drills
 
 	// Busy says why a story cannot start now, such as a lesson at the same table, or "".
 	Busy func() string
@@ -99,6 +100,7 @@ func New(c Config) *Room {
 		r.MaxGames = c.MaxGamesPerHour
 	}
 	r.w = newWriter(c, r.logf)
+	r.hearKey = c.HearKey
 	r.hear = (&hearer{key: c.HearKey, logf: r.logf}).judge
 	return r
 }

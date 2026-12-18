@@ -1,0 +1,7 @@
+{{define "speak"}}{{template "head" .}}{{template "nav" .}}
+<div class="speak-page" data-signals="{_d: ''}" data-init="@get('/speak/stream', {openWhenHidden: true})">
+  <main id="drill" class="mg"></main>
+</div>
+<script type="module" src="{{asset "record.js"}}"></script>
+<script type="module" src="{{asset "drill.js"}}"></script>
+{{template "foot" .}}{{end}}

@@ -1,9 +1,10 @@
 # Monogatari 物語
 
-Japanese speaking practice for a group on a Discord voice call. One Go server runs three things behind one dashboard:
+Japanese speaking practice for a group on a Discord voice call. One Go server runs four things behind one dashboard:
 
 - **Story**, a sentence-ordering game played like a visual novel. An AI writes a short story for the group, each player is one character, and on your turn you order the words of your line, read it aloud, and answer a quiz about it. A game takes about 10 to 15 minutes.
 - **Reading**, guided reading of a text the group brings. An AI adds furigana, word meanings, grammar notes, and translations, and each reader turns that help down as they improve.
+- **Speak**, solo speaking drills. You get a prompt, speak against a timer, and the AI grades every answer strictly.
 - **Sensei**, a voice tutor bot. It joins the voice channel, gives the floor to one student at a time, hears only that student, and runs a conversation lesson on one topic per round.
 
 Students sign in once with their name and use the same profile in both. The admin configures Sensei, starts and stops the bot, and sees every lesson and log.
@@ -59,6 +60,19 @@ The **先** button at the top left of every page opens the main menu, which reac
 5. **Recap.** Each player's sentences and lookups, the words the group looked up, and the grammar in the text. Each student's looked-up words are saved to their profile as notes to review.
 
 Each reader picks their own help with the buttons above the text: furigana on all kanji, only on words above their level, or none, and grammar notes and the English translation on or off. The text is read aloud by the players, so there is no speech.
+
+## Speak
+
+Speak is for one student alone, outside the Room. Open **Speak** from the main menu, pick a drill and a level, and press **Start**. The AI writes a new prompt for that level. Press **Start** to record and **Done** to stop early. The recording also stops when the time runs out.
+
+| Drill | What you do | Time |
+|---|---|---|
+| Talk | Answer one question in Japanese for the whole time | 30 s, 1 min, or 2 min |
+| Pressure set | Say the same content three times, the 4/3/2 drill | 90 s, 60 s, then 40 s |
+| Quick response | Say 6 English lines in Japanese. Each line shows only when its timer starts | 12 s at N5 to 6 s at N1 |
+| Register shift | Say 6 casual sentences again in polite Japanese: です/ます at N5 and N4, 敬語 from N3 | 2 s more than quick response |
+
+After the last answer, Gemini 4 Hydrogen hears all the clips together and grades them strictly. You get a score out of 100, a short verdict, scores out of 10 for grammar, vocabulary, fluency, pronunciation, and task, every mistake with its fix, what it heard next to a better version, and one thing to drill next. **Try again** repeats the same prompts and shows how your score changed. Up to 5 mistakes from each drill are saved to your profile as notes to review. Speak uses the Gemini key from Settings. Drills are kept in memory, so a restart loses a drill in progress.
 
 ## Sensei voice tutor
 
@@ -174,6 +188,7 @@ Every story and every lesson costs model calls on your keys, so set a room passp
 - **One story room, in memory.** The game has a single global room. Its state is lost on restart. Profiles, settings, notes, and lessons are in SQLite.
 - **Story generation** (`internal/game/llm.go`, `prompts/`): a plan call writes the scenario, characters, briefings, and one beat per line. A script call writes all lines in one pass. Code checks each line (furigana, chunk count for the level, one sentence, valid orders, quiz shape), then a review call checks it, and failed lines are rewritten one at a time.
 - **Reading annotation** (`internal/game/reading.go`, `prompts/annotate.txt`): the text is split into sentences and annotated 5 at a time, up to 3 calls at once. Code checks that the words rebuild each sentence exactly and that every kanji has a reading, and retries a batch that fails. Without a story key, a built-in mock annotation is used.
+- **Speaking drills** (`internal/game/drill.go`, `prompts/drill_*.txt`): one Hydrogen call writes the prompts, and one call with every clip grades the drill. The browser records with `record.js` and runs the timer with `drill.js`.
 - **Dropouts.** If the active game player disconnects, the server plays their turn with the right answers after 8 seconds. Auto-played turns earn no stars.
 
 ### Layout
@@ -184,7 +199,7 @@ Every story and every lesson costs model calls on your keys, so set a room passp
 | `internal/web/` | Dashboard: sign-in, Room, Students, Settings, Logs, Lessons, and the Room, where the Story game also plays. HTML templates, CSS (`app.css` for the dashboard, `game.css` for the game, kept apart with CSS `@scope`), Datastar |
 | `internal/tutor/` | Sensei: Discord voice, turn rotation, Gemini Live and hybrid engines, Fish and Gemini speech, lesson recaps |
 | `internal/store/` | SQLite: settings, profiles, notes, lessons |
-| `internal/game/` | Story game and Reading: state machines, generation, annotation, grammar mode, templ views, prompts, mock story |
+| `internal/game/` | Story game, Reading, and Speak: state machines, generation, annotation, drills, grammar mode, templ views, prompts, mock story |
 | `scripts/install-native.sh` | Installs libopus, libopusfile, and libdave. CI and the orb setup both run it |
 | `scripts/install-tools.sh` | Installs the pinned dev tools. CI and the orb setup both run it |
 

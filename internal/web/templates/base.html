@@ -41,6 +41,7 @@
       </div>
       <div class="mm-grid">
         <a href="/room" class="mm-tile c0{{if eq .Nav "room"}} here{{end}}"><b lang="ja">部屋</b>Room</a>
+        <a href="/speak" class="mm-tile c5{{if eq .Nav "speak"}} here{{end}}"><b lang="ja">話す</b>Speak</a>
         <a href="/lessons" class="mm-tile c4{{if or (eq .Nav "lessons") (eq .Nav "lesson")}} here{{end}}"><b lang="ja">授業</b>Lessons</a>
         {{if .Viewer.Admin}}
         <a href="/students" class="mm-tile c1{{if or (eq .Nav "students") (eq .Nav "student")}} here{{end}}"><b lang="ja">生徒</b>Students</a>

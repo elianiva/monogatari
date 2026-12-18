@@ -8,6 +8,7 @@
       <button class="btn sm ghost" data-on:click="@post('/logout')">Sign out</button>
     </div>
     <a href="/room" class="cell big c0" style="grid-area: room"><b lang="ja">部屋</b><span>Room</span>{{with .Data}}<span class="status status-live"><i></i>{{.}}</span>{{end}}</a>
+    <a href="/speak" class="cell c5" style="grid-area: speak"><b lang="ja">話す</b><span>Speak</span></a>
     <a href="/lessons" class="cell c4" style="grid-area: lessons"><b lang="ja">授業</b><span>Lessons</span></a>
     {{if .Viewer.Admin}}
     <a href="/students" class="cell c1" style="grid-area: students"><b lang="ja">生徒</b><span>Students</span></a>

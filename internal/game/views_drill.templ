@@ -1,0 +1,238 @@
+package game
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// DrillRoot is one frame of a student's drill stream.
+templ DrillRoot(d *drill) {
+	<main id="drill" class="mg mood-calm">
+		<div class="shell">
+			switch d.Phase {
+				case "preparing":
+					<div class="card pop center">
+						<div class="big bob">🎙️</div>
+						<h2>Writing your prompt<span class="dots"></span></h2>
+						<button class="link" data-on:click="@post('/speak/setup')">Cancel</button>
+					</div>
+				case "ready":
+					@DrillTake(d)
+				case "grading":
+					<div class="card pop center">
+						<div class="big bob">📝</div>
+						<h2>Grading<span class="dots"></span></h2>
+					</div>
+				case "result":
+					@DrillResult(d)
+				default:
+					@DrillSetup(d)
+			}
+		</div>
+	</main>
+}
+
+templ DrillSetup(d *drill) {
+	<div class="card pop" data-signals__ifmissing={ fmt.Sprintf("{_dk: '%s', _dl: %d, _dn: %d}", d.Kind, d.Level, d.Length) }>
+		<h1 class="center"><span class="kana" lang="ja">はなす</span>Speaking drill</h1>
+		<div class="dkinds" role="radiogroup" aria-label="Drill">
+			for i, k := range drillKinds {
+				<button class={ "dkind", fmt.Sprintf("k%d", i) } role="radio" data-class:on={ "$_dk === '" + k.ID + "'" } data-attr:aria-checked={ "$_dk === '" + k.ID + "'" } data-on:click={ "$_dk = '" + k.ID + "'" }>
+					<b lang="ja">{ k.JP }</b>
+					<span>{ k.Name }</span>
+				</button>
+			}
+		</div>
+		for _, k := range drillKinds {
+			<p class="muted center drule" style={ hiddenUnless(d.Kind == k.ID) } data-show={ "$_dk === '" + k.ID + "'" }>{ k.Rule }</p>
+		}
+		<soda-level value={ strconv.Itoa(d.Level) } data-ignore-morph data-on:change="$_dl = evt.detail.index"></soda-level>
+		<div class="chips" role="radiogroup" aria-label="Length" style={ hiddenUnless(d.Kind == "talk") } data-show="$_dk === 'talk'">
+			for _, n := range drillLengths {
+				<button class="chip" role="radio" data-class:on={ fmt.Sprintf("$_dn === %d", n) } data-on:click={ fmt.Sprintf("$_dn = %d", n) }>{ secsLabel(n) }</button>
+			}
+		</div>
+		<button class="btn green" data-on:click="@post('/speak/start',{filterSignals:{include:/^_d[kln]$/,exclude:/(?!)/}})">Start</button>
+		if d.Err != "" {
+			<p class="err center" role="alert">{ d.Err }</p>
+		}
+	</div>
+}
+
+// DrillTake is one timed answer. The prompt of a card drill shows only once the
+// timer runs, so the student cannot plan the answer.
+templ DrillTake(d *drill) {
+	{{ i := d.Cur() }}
+	{{ it := d.item(i) }}
+	{{ k, _ := drillKind(d.Kind) }}
+	{{ hide := d.Kind == "quick" || d.Kind == "register" }}
+	<div class="progress"><div class="bar" style={ widthStyle(i * 100 / max(len(d.Secs), 1)) }></div></div>
+	<div class="card pop dtake" id={ fmt.Sprintf("take-%d-%d", d.gen, i) } data-init="$_d = ''">
+		<div class="dhead">
+			<span class="muted">{ k.Name } · { lvLabel(d.Level) }</span>
+			if len(d.Secs) > 1 {
+				<span class="muted">{ roundLabel(d.Kind) } { strconv.Itoa(i + 1) } of { strconv.Itoa(len(d.Secs)) }</span>
+			}
+		</div>
+		<div class="dprompt" style={ hiddenUnless(!hide) } data-show={ cond(hide, "$_d !== ''", "true") }>
+			<p class="dp" lang={ cond(d.Kind == "quick", "en", "ja") }>{ it.Prompt }</p>
+			if it.Reading != "" && it.Reading != it.Prompt {
+				<p class="dread" lang="ja">{ it.Reading }</p>
+			}
+			if it.Hint != "" && d.Kind != "quick" {
+				<p class="dhint">{ it.Hint }</p>
+			}
+		</div>
+		<div class="dclock" id="dclock" data-ignore-morph style={ templ.SafeCSS("--p:1") } data-class:on="$_d === 'on'">
+			<b>{ strconv.Itoa(d.Secs[i]) }</b>
+		</div>
+		<button class="btn green" data-show="$_d === '' || $_d === 'err'" data-on:click={ fmt.Sprintf("$_d = 'on'; window.mgDrill.run(%d, '/speak/clip?i=%d').then(() => { $_d = 'send' }).catch(() => { $_d = 'err' })", d.Secs[i], i) }>Start</button>
+		<button class="btn red" style="display:none" data-show="$_d === 'on'" data-on:click="window.mgDrill.done()">Done</button>
+		<p class="muted center" style="display:none" data-show="$_d === 'send'">Sending<span class="dots"></span></p>
+		<p class="err center" role="alert" style="display:none" data-show="$_d === 'err'">Could not record or send. Check the microphone and try again.</p>
+	</div>
+	<button class="link" data-on:click="window.mgDrill.cancel(); @post('/speak/setup')">Quit</button>
+}
+
+templ DrillResult(d *drill) {
+	{{ g := d.Grade }}
+	if g == nil {
+		<div class="card pop center">
+			<p class="err center" role="alert">{ d.Err }</p>
+			<button class="btn green" data-on:click="@post('/speak/regrade')">Grade again</button>
+		</div>
+	} else {
+		<div class="card pop dscore">
+			<div class={ "dring", scoreClass(g.Score) } style={ templ.SafeCSS(fmt.Sprintf("--p:%.2f", float64(g.Score)/100)) }><b>{ strconv.Itoa(g.Score) }</b></div>
+			<div class="dverdict">
+				if d.Prev >= 0 {
+					<span class={ "ddelta", cond(g.Score >= d.Prev, "up", "down") }>{ deltaLabel(g.Score - d.Prev) } from { strconv.Itoa(d.Prev) }</span>
+				}
+				<p>{ g.Verdict }</p>
+			</div>
+			<div class="dbars">
+				@drillBar("Grammar", g.Grammar)
+				@drillBar("Vocabulary", g.Vocab)
+				@drillBar("Fluency", g.Fluency)
+				@drillBar("Pronunciation", g.Pron)
+				@drillBar("Task", g.Task)
+			</div>
+		</div>
+		if len(g.Mistakes) > 0 {
+			<div class="card">
+				<h2>{ plural(len(g.Mistakes), "mistake") }</h2>
+				<ol class="dmist">
+					for _, m := range g.Mistakes {
+						<li>
+							<span class="dkindtag">{ m.Kind }</span>
+							<p lang="ja">
+								if m.Said == "" {
+									<span class="muted">(silent)</span>
+								} else {
+									<s>{ m.Said }</s>
+								}
+								→ <b>{ m.Fix }</b>
+							</p>
+							<p class="muted">{ m.Why }</p>
+						</li>
+					}
+				</ol>
+			</div>
+		}
+		<div class="card">
+			<h2>Your answers</h2>
+			for i := range d.Clips {
+				{{ it := d.item(i) }}
+				<div class="dans">
+					<div class="dhead">
+						<span lang={ cond(d.Kind == "quick", "en", "ja") }>
+							if d.Kind == "pressure" {
+								{ roundLabel(d.Kind) } { strconv.Itoa(i + 1) }
+							} else {
+								{ it.Prompt }
+							}
+						</span>
+						<span class="muted">{ fmt.Sprintf("%.0f of %d s", d.Spoke[i], d.Secs[i]) }</span>
+					</div>
+					if i < len(g.Answers) {
+						<p class="dsaid" lang="ja">{ cond(g.Answers[i].Heard == "", "(silent)", g.Answers[i].Heard) }</p>
+						<p class="dbetter" lang="ja">{ g.Answers[i].Better }</p>
+					}
+				</div>
+			}
+			if d.Kind == "talk" || d.Kind == "pressure" {
+				<div class="dans">
+					<div class="dhead"><span>Model answer</span></div>
+					<p class="dbetter" lang="ja">{ d.item(0).Model }</p>
+				</div>
+			}
+		</div>
+		if g.Next != "" {
+			<div class="card dnext"><b>Drill next</b><p>{ g.Next }</p></div>
+		}
+	}
+	<div class="dock">
+		<div class="dock-in">
+			<div class="dock-btns">
+				if g != nil {
+					<button class="btn ghost" data-on:click="@post('/speak/retry')">Try again</button>
+				}
+				<button class="btn green" data-on:click="@post('/speak/start',{filterSignals:{include:/^_d[kln]$/,exclude:/(?!)/}})" data-signals={ fmt.Sprintf("{_dk: '%s', _dl: %d, _dn: %d}", d.Kind, d.Level, d.Length) }>New prompt</button>
+			</div>
+			<button class="link" data-on:click="@post('/speak/setup')">Change drill</button>
+		</div>
+	</div>
+}
+
+templ drillBar(name string, v int) {
+	<div class={ "dbar", scoreClass(v * 10) }>
+		<span>{ name }</span>
+		<i style={ templ.SafeCSS(fmt.Sprintf("--w:%d%%", v*10)) }></i>
+		<b>{ strconv.Itoa(v) }</b>
+	</div>
+}
+
+func hiddenUnless(show bool) templ.SafeCSS {
+	if show {
+		return ""
+	}
+	return "display:none"
+}
+
+func cond(ok bool, a, b string) string {
+	if ok {
+		return a
+	}
+	return b
+}
+
+func secsLabel(n int) string {
+	if n%60 == 0 {
+		return strconv.Itoa(n/60) + " min"
+	}
+	return strconv.Itoa(n) + " s"
+}
+
+func roundLabel(kind string) string {
+	if kind == "pressure" {
+		return "Round"
+	}
+	return "Card"
+}
+
+func scoreClass(score int) string {
+	switch {
+	case score >= 75:
+		return "good"
+	case score >= 50:
+		return "ok"
+	}
+	return "bad"
+}
+
+func deltaLabel(n int) string {
+	if n >= 0 {
+		return "+" + strconv.Itoa(n)
+	}
+	return strconv.Itoa(n)
+}

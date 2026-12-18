@@ -32,6 +32,7 @@ type Server struct {
 	engine   *tutor.Engine
 	story    *game.Room
 	reader   *game.Reader
+	drills   *game.Drills
 	password string
 	secret   []byte
 	tmpl     *template.Template
@@ -64,7 +65,7 @@ func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword str
 		"when":     func(t time.Time) string { return t.Local().Format("Mon 2 Jan, 15:04") },
 		"mins":     func(a, b time.Time) int { return int(b.Sub(a).Minutes() + 0.5) },
 		"pageLabel": func(nav string) string {
-			return map[string]string{"room": "Room", "profile": "Profile", "students": "Students", "student": "Students", "settings": "Settings", "logs": "Logs", "lessons": "Lessons", "lesson": "Lessons"}[nav]
+			return map[string]string{"room": "Room", "profile": "Profile", "students": "Students", "student": "Students", "settings": "Settings", "logs": "Logs", "lessons": "Lessons", "lesson": "Lessons", "speak": "Speak"}[nav]
 		},
 		"userSignals": func(u store.User) string {
 			return toJSON(map[string]string{"name": u.Name, "reading": u.Reading, "discord": u.Discord, "level": u.Level, "goals": u.Goals})
@@ -75,10 +76,11 @@ func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword str
 	}
 	// One activity at a time: a story cannot start while a lesson runs at the same table.
 	reader := story.NewReader()
-	s := &Server{store: st, engine: eng, story: story, reader: reader, password: adminPassword, secret: secret, tmpl: tmpl, fails: map[string][]time.Time{}}
+	s := &Server{store: st, engine: eng, story: story, reader: reader, drills: story.NewDrills(), password: adminPassword, secret: secret, tmpl: tmpl, fails: map[string][]time.Time{}}
 	story.Busy = func() string { return s.busy("a story") }
 	reader.Busy = func() string { return s.busy("a reading") }
 	reader.OnFinish = s.saveLookups
+	s.drills.OnGrade = s.saveMistakes
 	return s, nil
 }
 
@@ -114,6 +116,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.story.Mount(mux, s.player, s.savePlayerLevel)
 	s.reader.Mount(mux, s.player)
+	s.drills.Mount(mux, s.player)
+	mux.HandleFunc("GET /speak", s.auth(false, func(w http.ResponseWriter, _ *http.Request, v Viewer) { s.render(w, "speak", v, nil) }))
 	mux.HandleFunc("GET /sse/room", s.auth(false, s.roomStream))
 	mux.HandleFunc("GET /profile", s.auth(false, s.profilePage))
 	mux.HandleFunc("POST /api/turn/done", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) {

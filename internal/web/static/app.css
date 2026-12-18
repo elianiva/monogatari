@@ -104,6 +104,7 @@ rt { font-size: max(.45em, 11px); font-weight: 700; color: var(--pink-dark); let
 .bar { position: absolute; top: 0; left: 0; right: 0; z-index: 40; padding: 16px 24px 0; --bar-w: 952px; }
 .bar-room { --bar-w: 1040px; }
 .bar-settings, .bar-profile, .bar-student { --bar-w: 632px; }
+.bar-speak { --bar-w: 560px; padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
 .bar-in { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: var(--bar-w); margin: 0 auto; }
 .bar-menu, .bar-btn { --d0: 6px; border: 0; background: var(--surface); box-shadow: var(--sit); color: var(--ink); cursor: pointer; margin-bottom: 6px; }
 .bar-menu { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 20px 0 6px; border-radius: 999px; font: 600 17px var(--font); }
@@ -200,8 +201,8 @@ input.mono { font-size: 15px; }
 /* A bento grid. Room and Story take the big cells; each cell is tinted in its page's color. */
 .home { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
 .bento { --gap: 18px; --pad: 24px; display: grid; gap: calc(var(--gap) + 6px) var(--gap); width: min(880px, 100%); grid-template-columns: repeat(4, 1fr); grid-auto-rows: 150px;
-  grid-template-areas: "hi hi room room" "lessons profile room room"; }
-.bento.admin { grid-template-areas: "hi hi room room" "lessons students room room" "settings settings logs logs"; }
+  grid-template-areas: "hi hi room room" "speak speak room room" "lessons lessons profile profile"; }
+.bento.admin { grid-template-areas: "hi hi room room" "speak speak room room" "lessons students settings logs"; }
 .cell { --d0: 6px; --side: var(--cside-s, var(--side-white)); position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: var(--pad); border-radius: 30px; background: var(--cs, var(--surface)); color: var(--cd, var(--ink)); box-shadow: var(--sit); font-size: 20px; font-weight: 700; line-height: 1.1; text-decoration: none; transition: --d .22s var(--ease), translate .22s var(--ease); }
 a.cell:hover { --d: calc(var(--d0) + 2px); translate: 0 -2px; }
 a.cell:active { --d: 1px; translate: 0 calc(var(--d0) - 1px); transition-duration: .06s; }
@@ -213,8 +214,8 @@ a.cell:active { --d: 1px; translate: 0 calc(var(--d0) - 1px); transition-duratio
 .cell.hi .mascot { width: 76px; height: 76px; font-size: 32px; }
 .cell.hi h1 { flex: 1; margin: 0; font-size: 30px; }
 @media (max-width: 700px) {
-  .bento, .bento.admin { --gap: 14px; --pad: 18px; grid-template-columns: 1fr 1fr; grid-auto-rows: 120px; grid-template-areas: "hi hi" "room room" "lessons profile"; }
-  .bento.admin { grid-template-areas: "hi hi" "room room" "lessons students" "settings logs"; }
+  .bento, .bento.admin { --gap: 14px; --pad: 18px; grid-template-columns: 1fr 1fr; grid-auto-rows: 120px; grid-template-areas: "hi hi" "room room" "speak speak" "lessons profile"; }
+  .bento.admin { grid-template-areas: "hi hi" "room room" "speak speak" "lessons students" "settings logs"; }
   .cell { font-size: 18px; border-radius: 26px; }
   .cell b { width: 48px; height: 48px; font-size: 15px; }
   .cell.big { font-size: 24px; }

@@ -1,5 +1,5 @@
-// mgRec records the story game's reading aloud and sends it to the server as
-// 16 kHz mono WAV, the format the pronunciation judge hears.
+// mgRec records the story game's reading aloud, or a speaking drill answer, and
+// sends it to the server as 16 kHz mono WAV, the format Hydrogen hears.
 let rec, stream, chunks, stopped;
 
 function release() {
@@ -30,7 +30,7 @@ window.mgRec = {
     rec.start();
   },
   stop: release,
-  async send() {
+  async send(url = "/story/hear") {
     release();
     await stopped;
     const ctx = new AudioContext();
@@ -42,7 +42,7 @@ window.mgRec = {
     src.connect(off.destination);
     src.start();
     const pcm = (await off.startRendering()).getChannelData(0);
-    const res = await fetch("/story/hear", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav(pcm, 16000) });
-    if (!res.ok) throw new Error(`hear: ${res.status}`);
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav(pcm, 16000) });
+    if (!res.ok) throw new Error(`${url}: ${res.status}`);
   },
 };
