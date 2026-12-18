@@ -546,8 +546,8 @@ a.cell:active { --d: 1px; translate: 0 calc(var(--d0) - 1px); transition-duratio
 @keyframes soda-land { 0% { scale: 1.15; } 35% { scale: 1.22 .86; } 60% { scale: .94 1.08; } 80% { scale: 1.03 .98; } 100% { scale: 1; } }
 @keyframes soda-bubble { from { transform: translate(0, 0) scale(.3); opacity: 1; } to { transform: translate(var(--x), var(--y)) scale(1); opacity: 0; } }
 
-/* While a story is under way, it replaces the table and the bar narrows to the game's column. */
-.bar-room:has(~ .story-page #app:not(.idle)) { --bar-w: 560px; padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
-.bar-room:has(~ .story-page #app:not(.idle)) .bar-chat { display: none; }
-.room-page:has(~ .story-page #app:not(.idle)) { display: none; }
-#app.mg.idle { display: none; }
+/* While a story or a reading is under way, it replaces the table and the bar narrows to the game's column. */
+.bar-room:has(~ .story-page #app:not(.idle), ~ .read-page #reader:not(.idle)) { --bar-w: 560px; padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
+.bar-room:has(~ .story-page #app:not(.idle), ~ .read-page #reader:not(.idle)) .bar-chat { display: none; }
+.room-page:has(~ .story-page #app:not(.idle), ~ .read-page #reader:not(.idle)) { display: none; }
+#app.mg.idle, #reader.mg.idle { display: none; }

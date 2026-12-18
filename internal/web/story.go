@@ -3,7 +3,10 @@ package web
 import (
 	"fmt"
 	"monogatari/internal/game"
+	"monogatari/internal/store"
 	"net/http"
+	"strconv"
+	"strings"
 )
 
 // player tells the story game who is signed in. The admin plays as "Admin".
@@ -35,5 +38,37 @@ func (s *Server) savePlayerLevel(r *http.Request, lv int) {
 	u.Level = game.Levels()[lv]
 	if err := s.store.SaveUser(u); err == nil {
 		s.engine.Reconfigure()
+	}
+}
+
+// busy says why an activity cannot start: one thing happens at the table at a time.
+func (s *Server) busy(what string) string {
+	switch {
+	case s.engine.Snapshot().Lesson:
+		return "A lesson is running. Start " + what + " when it ends."
+	case what != "a story" && !s.story.Idle():
+		return "A story is under way. Start " + what + " when it ends."
+	case what != "a reading" && !s.reader.Idle():
+		return "A reading is under way. Start " + what + " when it ends."
+	}
+	return ""
+}
+
+// saveLookups keeps the words each student looked up while reading as review items on their profile.
+func (s *Server) saveLookups(byToken map[string][]game.RWord) {
+	for tok, words := range byToken {
+		id, err := strconv.ParseInt(strings.TrimPrefix(tok, "u"), 10, 64)
+		if err != nil || !strings.HasPrefix(tok, "u") {
+			continue // the admin has no profile
+		}
+		for _, w := range words {
+			note := "Looked up while reading"
+			if g := w.Gloss; g != "" {
+				note += ": " + g
+			}
+			if err := s.store.AddNote(id, store.Note{Target: w.Text(), Outcome: store.ReviewOutcome, Note: note}); err != nil {
+				return
+			}
+		}
 	}
 }

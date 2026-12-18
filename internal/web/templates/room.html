@@ -16,6 +16,9 @@
   <main id="app" class="mg{{if .Data.StoryIdle}} idle{{end}}"></main>
   <div class="mg">{{guide}}</div>
 </div>
+<div class="read-page" data-signals="{_rtext: ''}" data-init="@get('/read/stream', {openWhenHidden: true})">
+  <main id="reader" class="mg{{if .Data.ReadIdle}} idle{{end}}"></main>
+</div>
 <script type="module" src="{{asset "record.js"}}"></script>
 {{template "foot" .}}{{end}}
 
@@ -32,10 +35,11 @@
       {{with .Snap.Channel}}<h1>{{.}}</h1>{{end}}
       {{if .Snap.Topic}}<span class="topic"><b>話題</b>{{.Snap.Topic}}</span>{{end}}
     </div>
-    {{$story := and .StoryIdle (not .Snap.Lesson)}}
-    {{if or .Viewer.Admin $story}}
+    {{$free := and .StoryIdle .ReadIdle (not .Snap.Lesson)}}
+    {{if or .Viewer.Admin $free}}
     <div class="actions">
-      {{if $story}}<button class="btn go" data-on:click="@post('/story/join')">Start a story</button>{{end}}
+      {{if $free}}<button class="btn go" data-on:click="@post('/read/join')">Start reading</button>
+      <button class="btn go" data-on:click="@post('/story/join')">Start a story</button>{{end}}
       {{if .Viewer.Admin}}
       {{if eq .Snap.Status "offline"}}
       <button class="btn primary" data-on:click="@post('/api/bot/start')">Start bot</button>

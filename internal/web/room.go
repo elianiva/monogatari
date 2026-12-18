@@ -23,11 +23,12 @@ type roomData struct {
 	Latest    *tutor.Line  // newest transcript line, shown as a subtitle
 	Online    []store.User // students with the page open who are not in the voice call
 	StoryIdle bool         // no story is under way, so the table shows
+	ReadIdle  bool         // nobody is reading, so the table shows
 }
 
 func (s *Server) roomData(v Viewer) roomData {
 	snap := s.engine.Snapshot()
-	d := roomData{Viewer: v, Snap: snap, MeID: v.UserID, StoryIdle: s.story.Idle()}
+	d := roomData{Viewer: v, Snap: snap, MeID: v.UserID, StoryIdle: s.story.Idle(), ReadIdle: s.reader.Idle()}
 	d.Online = s.online(snap.Participants)
 	for _, p := range snap.Participants {
 		if !p.Out {
@@ -88,6 +89,8 @@ func (s *Server) homePage(w http.ResponseWriter, r *http.Request, v Viewer) {
 		now = "Lesson"
 	case !s.story.Idle():
 		now = "Story"
+	case !s.reader.Idle():
+		now = "Reading"
 	case snap.Status == "live":
 		now = "Live"
 	}
@@ -102,6 +105,8 @@ func (s *Server) roomStream(w http.ResponseWriter, r *http.Request, v Viewer) {
 	defer unsub()
 	story, unwatch := s.story.Watch()
 	defer unwatch()
+	reading, unwatchRead := s.reader.Watch()
+	defer unwatchRead()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	last := ""
@@ -118,6 +123,7 @@ func (s *Server) roomStream(w http.ResponseWriter, r *http.Request, v Viewer) {
 			return
 		case <-changes:
 		case <-story:
+		case <-reading:
 		case <-tick.C:
 		}
 		time.Sleep(150 * time.Millisecond)
@@ -134,8 +140,8 @@ func (s *Server) botAction(w http.ResponseWriter, r *http.Request, v Viewer) {
 	case "stop":
 		s.engine.Stop()
 	case "begin":
-		if !s.story.Idle() {
-			s.toast(sse, "Finish the story first.", true)
+		if !s.story.Idle() || !s.reader.Idle() {
+			s.toast(sse, "Finish the story or the reading first.", true)
 		} else if err := s.engine.Begin(); err != nil {
 			s.toast(sse, err.Error(), true)
 		}

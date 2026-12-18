@@ -31,6 +31,7 @@ type Server struct {
 	store    *store.Store
 	engine   *tutor.Engine
 	story    *game.Room
+	reader   *game.Reader
 	password string
 	secret   []byte
 	tmpl     *template.Template
@@ -73,13 +74,12 @@ func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword str
 		return nil, err
 	}
 	// One activity at a time: a story cannot start while a lesson runs at the same table.
-	story.Busy = func() string {
-		if eng.Snapshot().Lesson {
-			return "A lesson is running. Start a story when it ends."
-		}
-		return ""
-	}
-	return &Server{store: st, engine: eng, story: story, password: adminPassword, secret: secret, tmpl: tmpl, fails: map[string][]time.Time{}}, nil
+	reader := story.NewReader()
+	s := &Server{store: st, engine: eng, story: story, reader: reader, password: adminPassword, secret: secret, tmpl: tmpl, fails: map[string][]time.Time{}}
+	story.Busy = func() string { return s.busy("a story") }
+	reader.Busy = func() string { return s.busy("a reading") }
+	reader.OnFinish = s.saveLookups
+	return s, nil
 }
 
 // staticVersion hashes the embedded static files.
@@ -113,6 +113,7 @@ func (s *Server) Handler() http.Handler {
 		http.Redirect(w, r, "/room", http.StatusMovedPermanently)
 	})
 	s.story.Mount(mux, s.player, s.savePlayerLevel)
+	s.reader.Mount(mux, s.player)
 	mux.HandleFunc("GET /sse/room", s.auth(false, s.roomStream))
 	mux.HandleFunc("GET /profile", s.auth(false, s.profilePage))
 	mux.HandleFunc("POST /api/turn/done", s.auth(false, func(w http.ResponseWriter, r *http.Request, v Viewer) {

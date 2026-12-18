@@ -1,8 +1,9 @@
 # Monogatari 物語
 
-Japanese speaking practice for a group on a Discord voice call. One Go server runs two things behind one dashboard:
+Japanese speaking practice for a group on a Discord voice call. One Go server runs three things behind one dashboard:
 
 - **Story**, a sentence-ordering game played like a visual novel. An AI writes a short story for the group, each player is one character, and on your turn you order the words of your line, read it aloud, and answer a quiz about it. A game takes about 10 to 15 minutes.
+- **Reading**, guided reading of a text the group brings. An AI adds furigana, word meanings, grammar notes, and translations, and each reader turns that help down as they improve.
 - **Sensei**, a voice tutor bot. It joins the voice channel, gives the floor to one student at a time, hears only that student, and runs a conversation lesson on one topic per round.
 
 Students sign in once with their name and use the same profile in both. The admin configures Sensei, starts and stops the bot, and sees every lesson and log.
@@ -22,7 +23,7 @@ A profile holds a name, its reading, a Discord username, goals, and a level on a
 
 ## The Room
 
-Lessons and stories happen at one table, the Room. Everyone with the Room open has a seat, and so does everyone in the voice call. A faded seat with a slashed headset has the page open but is not in the voice channel. The group does one thing at a time: a story cannot start during a lesson, and a lesson cannot begin during a story. While a story is under way it takes the place of the table, and when it ends, or everyone leaves its lobby, the table comes back.
+Lessons, stories, and readings happen at one table, the Room. Everyone with the Room open has a seat, and so does everyone in the voice call. A faded seat with a slashed headset has the page open but is not in the voice channel. The group does one thing at a time: a story or reading cannot start during a lesson, and a lesson cannot begin during a story or reading. While a story or reading is under way it takes the place of the table, and when it ends, or everyone leaves its lobby, the table comes back.
 
 ## Story game
 
@@ -48,6 +49,16 @@ The host can turn on a **reading check** in a story lobby, before or after the q
 The host can switch the lobby to **Grammar**, pick one point from the N5 to N1 lists, and play JLPT-style blanks and sentence starts instead of a story. Alone in the lobby, **Play solo** gives a short narrated text at your level, played sentence by sentence with the same turn.
 
 The **先** button at the top left of every page opens the main menu, which reaches every page and signs you out. During a story it also has how to play, show or hide furigana, leave, play again, and back to the table, which ends a finished story for everyone. The **ふ** button at the top right shows or hides furigana. Leaving during a game keeps your seat: your lines are played for you and you keep watching. The host, the first connected player and shown with a crown, can end a running game for everyone, skip a turn, or remove someone in the lobby. The admin can play too, as "Admin".
+
+## Reading
+
+1. **Join.** In the Room, press **Start reading**. Anyone else in the Room then presses Join.
+2. **Paste.** The host pastes a Japanese text of up to 2,000 characters, and presses **Annotate**. The AI splits it into words and adds a reading for each kanji, a short meaning, a JLPT level, the grammar points, and an English translation for each sentence. Reading starts when the first sentence is ready, and the rest arrive while the group reads.
+3. **Read.** Players take turns. On your turn you read the highlighted sentence aloud on the call and press **Done reading**. The host can skip a turn.
+4. **Get help.** On your turn, tap a word to mark it as stuck, and everyone sees the mark. Tap it again to see its reading and meaning. Off your turn, a tap shows the meaning only to you.
+5. **Recap.** Each player's sentences and lookups, the words the group looked up, and the grammar in the text. Each student's looked-up words are saved to their profile as notes to review.
+
+Each reader picks their own help with the buttons above the text: furigana on all kanji, only on words above their level, or none, and grammar notes and the English translation on or off. The text is read aloud by the players, so there is no speech.
 
 ## Sensei voice tutor
 
@@ -158,10 +169,11 @@ Every story and every lesson costs model calls on your keys, so set a room passp
 
 ## How it works
 
-- **Server-driven UI.** Each page opens an SSE stream. The Room opens two, `/sse/room` for the table and `/story/stream` for the game, and the game stream also tells the table who has the page open. Whenever the state changes, the server re-renders that viewer's part of the page and Datastar morphs it into the DOM. Buttons send small `POST` requests. The browser holds no game or turn logic.
+- **Server-driven UI.** Each page opens an SSE stream. The Room opens three, `/sse/room` for the table, `/story/stream` for the game, and `/read/stream` for a reading, and the game stream also tells the table who has the page open. Whenever the state changes, the server re-renders that viewer's part of the page and Datastar morphs it into the DOM. Buttons send small `POST` requests. The browser holds no game or turn logic.
 - **Identity.** A signed cookie holds the viewer's role and profile. The game seats each profile once, so a refresh or a second tab keeps the same seat.
 - **One story room, in memory.** The game has a single global room. Its state is lost on restart. Profiles, settings, notes, and lessons are in SQLite.
 - **Story generation** (`internal/game/llm.go`, `prompts/`): a plan call writes the scenario, characters, briefings, and one beat per line. A script call writes all lines in one pass. Code checks each line (furigana, chunk count for the level, one sentence, valid orders, quiz shape), then a review call checks it, and failed lines are rewritten one at a time.
+- **Reading annotation** (`internal/game/reading.go`, `prompts/annotate.txt`): the text is split into sentences and annotated 5 at a time, up to 3 calls at once. Code checks that the words rebuild each sentence exactly and that every kanji has a reading, and retries a batch that fails. Without a story key, a built-in mock annotation is used.
 - **Dropouts.** If the active game player disconnects, the server plays their turn with the right answers after 8 seconds. Auto-played turns earn no stars.
 
 ### Layout
@@ -172,7 +184,7 @@ Every story and every lesson costs model calls on your keys, so set a room passp
 | `internal/web/` | Dashboard: sign-in, Room, Students, Settings, Logs, Lessons, and the Room, where the Story game also plays. HTML templates, CSS (`app.css` for the dashboard, `game.css` for the game, kept apart with CSS `@scope`), Datastar |
 | `internal/tutor/` | Sensei: Discord voice, turn rotation, Gemini Live and hybrid engines, Fish and Gemini speech, lesson recaps |
 | `internal/store/` | SQLite: settings, profiles, notes, lessons |
-| `internal/game/` | Story game: room state machine, generation, grammar mode, templ views, prompts, mock story |
+| `internal/game/` | Story game and Reading: state machines, generation, annotation, grammar mode, templ views, prompts, mock story |
 | `scripts/install-native.sh` | Installs libopus, libopusfile, and libdave. CI and the orb setup both run it |
 | `scripts/install-tools.sh` | Installs the pinned dev tools. CI and the orb setup both run it |
 

@@ -1,0 +1,232 @@
+package game
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// ReadRoot is one frame of the reading stream. It is hidden while nobody reads.
+templ ReadRoot(v RV) {
+	<main id="reader" class={ "mg", "mood-calm", templ.KV("idle", v.R.idle()) }>
+		<div class="shell">
+			switch {
+				case v.R.Phase == "lobby" && v.Me == nil:
+					@ReadJoin(v)
+				case v.R.Phase == "lobby":
+					@ReadLobby(v)
+				case v.R.Phase == "annotating":
+					@ReadWaiting(v)
+				case v.R.Phase == "reading":
+					if v.Me == nil {
+						<div class="watch" role="status">👀 You are following this reading</div>
+					}
+					@ReadText(v)
+				default:
+					@ReadRecap(v)
+			}
+		</div>
+	</main>
+}
+
+templ ReadRoster(v RV) {
+	if len(v.R.Players) > 0 {
+		{{ cur := v.R.readerOf(v.R.Cur) }}
+		<div class="roster">
+			for _, p := range v.R.Players {
+				if !p.Left {
+					{{ l, _ := splitLv(p.Level) }}
+					<div class={ "person", templ.KV("off", !v.R.on(p)), templ.KV("active", v.R.Phase == "reading" && p == cur) }>
+						<span class={ "dot", "lv-" + l }>{ initial(p.Name) }</span>
+						<b>{ p.Name }</b>
+						<span class={ "lv", "lv-" + l }>{ lvLabel(p.Level) }</span>
+						if v.R.host() == p {
+							<span class="crown" title="Host">👑</span>
+						}
+					</div>
+				}
+			}
+		</div>
+	}
+}
+
+templ ReadErr(v RV) {
+	if v.R.Err != "" {
+		<p class="err center" role="alert">{ v.R.Err }</p>
+	}
+}
+
+templ ReadJoin(v RV) {
+	<div class="card pop">
+		<h1 class="center"><span class="kana" lang="ja">どっかい</span>Join the reading</h1>
+		@ReadRoster(v)
+		<button class="btn green" data-on:click="@post('/read/join')">Join</button>
+		@ReadErr(v)
+	</div>
+}
+
+templ ReadLobby(v RV) {
+	<div class="card pop">
+		<h1 class="center"><span class="kana" lang="ja">どっかい</span>Reading</h1>
+		@ReadRoster(v)
+		if v.isHost() {
+			<textarea class="input rinput" lang="ja" rows="8" maxlength="2000" data-bind:_rtext placeholder="Paste a Japanese text" aria-label="Japanese text"></textarea>
+			<button class="btn green" data-on:click="$_rtext.trim() && @post('/read/start',{filterSignals:{include:/^_rtext$/,exclude:/(?!)/}})">Annotate</button>
+		} else if h := v.R.host(); h != nil {
+			<p class="muted center">{ h.Name } is choosing a text</p>
+		}
+		@ReadErr(v)
+		<button class="link" data-on:click="@post('/read/leave')">Leave</button>
+	</div>
+}
+
+templ ReadWaiting(v RV) {
+	<div class="card pop center">
+		<div class="big bob">📖</div>
+		<h2><span class="kana" lang="ja">ちゅうしゃく</span>Annotating your text<span class="dots"></span></h2>
+		@ReadRoster(v)
+		if v.isHost() {
+			<button class="link" data-on:click="@post('/read/end')">Stop</button>
+		}
+	</div>
+}
+
+// ReadHelp is the viewer's help switches. They change only this viewer's page.
+templ ReadHelp(v RV) {
+	<div class="rhelp">
+		<div class="chips" role="group" aria-label="Furigana">
+			<button class={ "chip", templ.KV("on", v.V.Furi == "all") } data-on:click="@post('/read/view?k=furi&v=all')" lang="ja">ふりがな</button>
+			<button class={ "chip", templ.KV("on", v.V.Furi == "above") } data-on:click="@post('/read/view?k=furi&v=above')">Above { v.myLevel() }</button>
+			<button class={ "chip", templ.KV("on", v.V.Furi == "off") } data-on:click="@post('/read/view?k=furi&v=off')">None</button>
+		</div>
+		<div class="chips">
+			<button class={ "chip", templ.KV("on", v.V.Grammar) } aria-pressed={ strconv.FormatBool(v.V.Grammar) } data-on:click={ "@post('/read/view?k=grammar&v=" + flip(v.V.Grammar) + "')" }>Grammar</button>
+			<button class={ "chip", templ.KV("on", v.V.EN) } aria-pressed={ strconv.FormatBool(v.V.EN) } data-on:click={ "@post('/read/view?k=en&v=" + flip(v.V.EN) + "')" }>English</button>
+		</div>
+	</div>
+}
+
+templ ReadText(v RV) {
+	{{ r := v.R }}
+	<div class="progress"><div class="bar" style={ widthStyle(r.Cur * 100 / max(len(r.Sents), 1)) }></div></div>
+	@ReadRoster(v)
+	@ReadHelp(v)
+	<div class="card rbody">
+		for i, s := range r.Sents {
+			<div class={ "rs", templ.KV("cur", i == r.Cur), templ.KV("past", i < r.Cur) } id={ fmt.Sprintf("rs-%d", i) }>
+				if p := r.readerOf(i); i == r.Cur && p != nil {
+					<span class="rs-who">{ p.Name }</span>
+				}
+				if s == nil {
+					<p class="rsent rpending" lang="ja">{ r.Raw[i] }</p>
+				} else {
+					<p class="rsent" lang="ja">@templ.Raw(v.sentenceHTML(i, s))</p>
+					if v.V.Grammar && len(s.Grammar) > 0 {
+						<div class="rg-list">
+							for k, g := range s.Grammar {
+								<span class={ "rg", fmt.Sprintf("g%d", k%3) }><b lang="ja">{ g.Pattern }</b> <span class={ "lv", "lv-" + g.Level }>{ g.Level }</span> { g.Meaning }</span>
+							}
+						</div>
+						if i == r.Cur {
+							for _, g := range s.Grammar {
+								if g.Note != "" {
+									<p class="rg-note"><b lang="ja">{ g.Pattern }</b> { g.Note }</p>
+								}
+							}
+						}
+					}
+					if v.V.EN {
+						<p class="ren">{ s.EN }</p>
+					}
+					if v.V.Peek >= 0 && v.V.Peek/1000 == i {
+						{{ w := r.word(v.V.Peek) }}
+						<div class="rpeek" role="status">
+							<b lang="ja">{ w.Text() }</b>
+							if w.hasKanji() {
+								<span lang="ja">{ w.reading() }</span>
+							}
+							if w.Gloss != "" {
+								<span>{ w.Gloss }</span>
+							}
+							if w.Level != "" {
+								<span class={ "lv", "lv-" + w.Level }>{ w.Level }</span>
+							}
+						</div>
+					}
+				}
+			</div>
+		}
+	</div>
+	@ReadDock(v)
+}
+
+templ ReadDock(v RV) {
+	{{ r := v.R }}
+	{{ p := r.readerOf(r.Cur) }}
+	<div class="dock">
+		<div class="dock-in">
+			if r.Cur < len(r.Sents) && r.Sents[r.Cur] != nil && p != nil {
+				if p == v.Me {
+					<button class="btn green" data-on:click="@post('/read/done')">Done reading</button>
+				} else {
+					<p class="muted center">{ p.Name } is reading</p>
+					if v.isHost() {
+						<button class="btn ghost" data-on:click="@post('/read/done')">Skip sentence</button>
+					}
+				}
+			} else {
+				<p class="muted center">Annotating the next sentences<span class="dots"></span></p>
+			}
+			if v.isHost() {
+				<button class="link" data-on:click="confirm('End the reading for everyone?') && @post('/read/end')">End reading</button>
+			} else if v.Me != nil {
+				<button class="link" data-on:click="@post('/read/leave')">Leave</button>
+			}
+		</div>
+	</div>
+}
+
+templ ReadRecap(v RV) {
+	{{ r := v.R }}
+	<div class="card pop">
+		<h1 class="center"><span class="kana" lang="ja">ふりかえり</span>Recap</h1>
+		<div class="rstats">
+			for _, p := range r.Players {
+				<div class="rstat">
+					<b>{ p.Name }</b>
+					<span>{ plural(p.Read, "sentence") } read</span>
+					<span>{ plural(r.lookCount(p.Token), "word") } looked up</span>
+					<span>{ strconv.Itoa(p.Stuck) } stuck</span>
+				</div>
+			}
+		</div>
+	</div>
+	if ids := r.lookedIDs(); len(ids) > 0 {
+		<div class="card">
+			<h2>Words the group looked up</h2>
+			<div class="vocab">
+				for _, id := range ids {
+					{{ w := r.word(id) }}
+					<div class="word" lang="ja"><ruby>{ w.Text() }<rt>{ w.reading() }</rt></ruby><span lang="en">{ w.Gloss } · ×{ strconv.Itoa(len(r.Looks[id])) }</span></div>
+				}
+			</div>
+		</div>
+	}
+	if gs := r.grammarAll(); len(gs) > 0 {
+		<div class="card">
+			<h2>Grammar in this text</h2>
+			<div class="rg-list">
+				for k, g := range gs {
+					<span class={ "rg", fmt.Sprintf("g%d", k%3) }><b lang="ja">{ g.Pattern }</b> <span class={ "lv", "lv-" + g.Level }>{ g.Level }</span> { g.Meaning }</span>
+				}
+			</div>
+		</div>
+	}
+	<div class="dock">
+		<div class="dock-in">
+			<div class="dock-btns">
+				<button class="btn back" data-on:click="@post('/read/close')">Back to the table</button>
+				<button class="btn green" data-on:click="@post('/read/again')">Read another</button>
+			</div>
+		</div>
+	</div>
+}

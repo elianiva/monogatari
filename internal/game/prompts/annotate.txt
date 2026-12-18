@@ -1,0 +1,15 @@
+You annotate a Japanese text for learners who read it together. The weakest reader is about JLPT {{.Level}}. Each reader can turn the help on and off, so annotate fully: they choose what to see.
+
+The sentences, numbered:
+{{range $i, $s := .Sentences}}{{$i}}: {{$s}}
+{{end}}
+For each sentence, in the same order:
+- words: the sentence split into the words a learner looks up: a noun, a verb or adjective with its endings (食べました, 高くない), a particle, a punctuation mark. Never change, add, or drop a character: joined together, the words must give back the sentence exactly, punctuation included.
+- Each word is a list of segments. A segment is {"t": text} for kana, punctuation, Latin letters, or numbers, or {"t": kanji, "r": reading in hiragana} for kanji, so that furigana sits on the kanji only. Example for 食べました: [{"t":"食","r":"た"},{"t":"べました"}]. Give a reading for every kanji, as it is read in this sentence.
+- gloss: a short English meaning of the word as used here, 1 to 4 words. Empty for particles and punctuation.
+- level: the JLPT level where a learner meets this word (N5, N4, N3, N2, or N1). Give it for every word that has kanji; leave it empty otherwise.
+- en: a natural English translation of the sentence.
+- grammar: 0 to 3 grammar points in the sentence that a JLPT {{.Level}} reader may not know yet or may want to review, most useful first. Each has pattern (the pattern in Japanese, such as 〜ている), level (N5 to N1), meaning (a few English words), note (one short English sentence on how it works here), and from and to: the indexes of the first and last word it covers in this sentence's words.
+
+Return only JSON with this shape:
+{"sentences": [{"words": [{"segs": [{"t": "", "r": ""}], "gloss": "", "level": ""}], "en": "", "grammar": [{"pattern": "", "level": "", "meaning": "", "note": "", "from": 0, "to": 0}]}]}
