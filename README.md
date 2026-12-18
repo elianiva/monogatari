@@ -71,8 +71,9 @@ Speak is for one student alone, outside the Room. Open **Speak** from the main m
 | Pressure set | Say the same content three times, the 4/3/2 drill | 90 s, 60 s, then 40 s |
 | Quick response | Say 6 English lines in Japanese. Each line shows only when its timer starts | 12 s at N5 to 6 s at N1 |
 | Register shift | Say 6 casual sentences again in polite Japanese: です/ます at N5 and N4, 敬語 from N3 | 2 s more than quick response |
+| Reproduction | Press **Listen**, hear Sensei say 2 or 3 sentences once, then say them again from memory. You never see the text until the result | About 1.6 times Sensei's audio, plus 4 s |
 
-After the last answer, Gemini 4 Hydrogen hears all the clips together and grades them strictly. You get a score out of 100, a short verdict, scores out of 10 for grammar, vocabulary, fluency, pronunciation, and task, every mistake with its fix, what it heard next to a better version, and one thing to drill next. **Try again** repeats the same prompts and shows how your score changed. Up to 5 mistakes from each drill are saved to your profile as notes to review. Speak uses the Gemini key from Settings. Drills are kept in memory, so a restart loses a drill in progress.
+After the last answer, Gemini 4 Hydrogen hears all the clips together and grades them strictly. You get a score out of 100, a short verdict, scores out of 10 for grammar, vocabulary, fluency, pronunciation, and task, every mistake with its fix, what it heard next to a better version, and one thing to drill next. Reproduction uses Sensei's voice from Settings: Fish Audio when the hybrid engine uses it, otherwise Gemini TTS. The result has a player for each passage, so you can hear it again next to what you said. **Try again** repeats the same prompts and shows how your score changed. Up to 5 mistakes from each drill are saved to your profile as notes to review. Speak uses the Gemini key from Settings. Drills are kept in memory, so a restart loses a drill in progress.
 
 ## Sensei voice tutor
 

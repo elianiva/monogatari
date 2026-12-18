@@ -1,4 +1,5 @@
-// mgDrill runs one timed drill answer: it records until the time runs out or
+// mgDrill runs one timed drill answer, after Sensei reads the passage in a
+// reproduction drill: it records until the time runs out or
 // the student presses Done, then sends the clip. The clock (#dclock) carries
 // data-ignore-morph, so server patches leave its countdown alone.
 let timer, finish;
@@ -22,6 +23,22 @@ window.mgDrill = {
     clearInterval(timer);
     finish = null;
     await window.mgRec.send(url);
+  },
+  // listen plays a passage once. It starts the audio inside the tap, because
+  // iOS allows playback only there, then asks for the microphone, so the
+  // permission prompt does not cut into the time to answer.
+  async listen(url) {
+    const audio = new Audio(url);
+    const unlock = audio.play().then(() => audio.pause());
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mic.getTracks().forEach((t) => t.stop());
+    await unlock;
+    audio.currentTime = 0;
+    await new Promise((res, rej) => {
+      audio.onended = res;
+      audio.onerror = rej;
+      audio.play().catch(rej);
+    });
   },
   done() {
     finish?.();

@@ -326,6 +326,7 @@ h2 .kana{font-size:13px}
 .dkind{--d0:5px;--side:var(--side-white);display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 10px;border:0;border-radius:22px;background:#fff;box-shadow:var(--sit);font:inherit;font-weight:700;color:var(--wolf);cursor:pointer;margin-bottom:6px}
 .dkind b{font:800 17px/1.2 var(--jp);color:var(--eel)}
 .dkind.on{--side:var(--side-blue);background:var(--blue);color:#fff}
+.dkind:last-child:nth-child(odd){grid-column:1/-1}
 .dkind.on b{color:#fff}
 .drule{margin:-4px 0 0;font-size:15px}
 .dtake{align-items:stretch}
@@ -369,6 +370,7 @@ h2 .kana{font-size:13px}
 .dsaid,.dbetter{margin:0;font-size:17px;line-height:1.6}
 .dsaid{color:var(--wolf)}
 .dbetter{color:var(--green-d)}
+.daudio{width:100%;height:40px}
 .dnext{background:var(--ice)}
 .dnext p{margin:0}
 @media (max-width:480px){

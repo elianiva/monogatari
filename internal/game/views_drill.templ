@@ -74,6 +74,10 @@ templ DrillTake(d *drill) {
 				<span class="muted">{ roundLabel(d.Kind) } { strconv.Itoa(i + 1) } of { strconv.Itoa(len(d.Secs)) }</span>
 			}
 		</div>
+		if d.Kind == "repro" {
+			<div class="say" style="display:none" data-show="$_d === 'play'">🎧 Listen</div>
+			<div class="say rec-on" style="display:none" data-show="$_d === 'on'">🎤 Say it from memory</div>
+		} else {
 		<div class="dprompt" style={ hiddenUnless(!hide) } data-show={ cond(hide, "$_d !== ''", "true") }>
 			<p class="dp" lang={ cond(d.Kind == "quick", "en", "ja") }>{ it.Prompt }</p>
 			if it.Reading != "" && it.Reading != it.Prompt {
@@ -83,10 +87,15 @@ templ DrillTake(d *drill) {
 				<p class="dhint">{ it.Hint }</p>
 			}
 		</div>
+		}
 		<div class="dclock" id="dclock" data-ignore-morph style={ templ.SafeCSS("--p:1") } data-class:on="$_d === 'on'">
 			<b>{ strconv.Itoa(d.Secs[i]) }</b>
 		</div>
-		<button class="btn green" data-show="$_d === '' || $_d === 'err'" data-on:click={ fmt.Sprintf("$_d = 'on'; window.mgDrill.run(%d, '/speak/clip?i=%d').then(() => { $_d = 'send' }).catch(() => { $_d = 'err' })", d.Secs[i], i) }>Start</button>
+		if d.Kind == "repro" {
+			<button class="btn green" data-show="$_d === '' || $_d === 'err'" data-on:click={ fmt.Sprintf("$_d = 'play'; window.mgDrill.listen('/speak/audio?i=%d&g=%d').then(() => { $_d = 'on'; return window.mgDrill.run(%d, '/speak/clip?i=%d') }).then(() => { $_d = 'send' }).catch(() => { $_d = 'err' })", i, d.gen, d.Secs[i], i) }>Listen</button>
+		} else {
+			<button class="btn green" data-show="$_d === '' || $_d === 'err'" data-on:click={ fmt.Sprintf("$_d = 'on'; window.mgDrill.run(%d, '/speak/clip?i=%d').then(() => { $_d = 'send' }).catch(() => { $_d = 'err' })", d.Secs[i], i) }>Start</button>
+		}
 		<button class="btn red" style="display:none" data-show="$_d === 'on'" data-on:click="window.mgDrill.done()">Done</button>
 		<p class="muted center" style="display:none" data-show="$_d === 'send'">Sending<span class="dots"></span></p>
 		<p class="err center" role="alert" style="display:none" data-show="$_d === 'err'">Could not record or send. Check the microphone and try again.</p>
@@ -146,7 +155,7 @@ templ DrillResult(d *drill) {
 				<div class="dans">
 					<div class="dhead">
 						<span lang={ cond(d.Kind == "quick", "en", "ja") }>
-							if d.Kind == "pressure" {
+							if d.Kind == "pressure" || d.Kind == "repro" {
 								{ roundLabel(d.Kind) } { strconv.Itoa(i + 1) }
 							} else {
 								{ it.Prompt }
@@ -154,9 +163,12 @@ templ DrillResult(d *drill) {
 						</span>
 						<span class="muted">{ fmt.Sprintf("%.0f of %d s", d.Spoke[i], d.Secs[i]) }</span>
 					</div>
+					if d.Kind == "repro" && i < len(d.Audio) {
+						<audio class="daudio" controls preload="none" src={ fmt.Sprintf("/speak/audio?i=%d&g=%d", i, d.gen) }></audio>
+					}
 					if i < len(g.Answers) {
 						<p class="dsaid" lang="ja">{ cond(g.Answers[i].Heard == "", "(silent)", g.Answers[i].Heard) }</p>
-						<p class="dbetter" lang="ja">{ g.Answers[i].Better }</p>
+						<p class="dbetter" lang="ja">{ cond(d.Kind == "repro", it.Prompt, g.Answers[i].Better) }</p>
 					}
 				</div>
 			}
@@ -214,8 +226,11 @@ func secsLabel(n int) string {
 }
 
 func roundLabel(kind string) string {
-	if kind == "pressure" {
+	switch kind {
+	case "pressure":
 		return "Round"
+	case "repro":
+		return "Passage"
 	}
 	return "Card"
 }

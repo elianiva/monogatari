@@ -81,6 +81,7 @@ func New(st *store.Store, eng *tutor.Engine, story *game.Room, adminPassword str
 	reader.Busy = func() string { return s.busy("a reading") }
 	reader.OnFinish = s.saveLookups
 	s.drills.OnGrade = s.saveMistakes
+	s.drills.Voice = eng.Say
 	return s, nil
 }
 

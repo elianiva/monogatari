@@ -18,6 +18,12 @@ Write {{.N}} short English sentences the learner says in Japanese, fast, with no
 - reading: empty
 - hint: the grammar point it uses, such as "〜てもいいですか"
 - model: the natural Japanese answer
+{{else if eq .Kind "repro"}}
+Write {{.N}} short spoken passages the learner hears once and then says again from memory. Each passage is 2 or 3 connected sentences about one small everyday event, in natural spoken です/ます Japanese, with words and grammar a {{.Level}} learner knows. Length of each passage: {{if eq .Level "N5"}}about 25 to 35{{else if eq .Level "N4"}}about 35 to 50{{else if eq .Level "N3"}}about 50 to 70{{else}}about 70 to 100{{end}} characters. Use concrete details (times, places, numbers, reasons) that are easy to drop, and connect the sentences with words such as から, けど, それで, or て-form.
+- prompt: the passage in Japanese, written as it should be read aloud
+- reading: the passage in kana, with katakana words kept in katakana
+- hint: the passage in English
+- model: the same passage as prompt
 {{else}}
 Write {{.N}} short casual Japanese sentences the learner says again in a more polite register. {{if or (eq .Level "N5") (eq .Level "N4")}}The target is です/ます form.{{else}}The target is 敬語: 尊敬語 and 謙譲語 where they fit, for a customer, a boss, or a teacher.{{end}} Each sentence must change in more than one place (verb, words, and set phrases), not only the ending. Use only words and kanji a {{.Level}} learner knows.
 - prompt: the casual sentence in Japanese

@@ -30,6 +30,7 @@ var drillKinds = []DrillKind{
 	{"pressure", "4・3・2", "Pressure set", "Say the same thing three times, with less time each round."},
 	{"quick", "瞬間作文", "Quick response", "Say each English line in Japanese before the time runs out."},
 	{"register", "敬語", "Register shift", "Say each casual sentence again in polite Japanese."},
+	{"repro", "リプロダクション", "Reproduction", "Listen to Sensei once, then say the same sentences from memory."},
 }
 
 // drillLengths are the talk lengths a student can pick, in seconds.
@@ -38,7 +39,10 @@ var drillLengths = []int{30, 60, 120}
 // pressureSecs are the rounds of a pressure set: the 4/3/2 drill in seconds.
 var pressureSecs = []int{90, 60, 40}
 
-const drillCards = 6 // prompts in a quick response or register shift drill
+const (
+	drillCards = 6 // prompts in a quick response or register shift drill
+	reproCards = 3 // passages in a reproduction drill
+)
 
 func drillKind(id string) (DrillKind, bool) {
 	i := slices.IndexFunc(drillKinds, func(k DrillKind) bool { return k.ID == id })
@@ -103,6 +107,7 @@ type drill struct {
 	Items  []DrillItem
 	Secs   []int // time for each clip
 	Clips  [][]byte
+	Audio  [][]byte  // reproduction: each passage in Sensei's voice, as WAV
 	Spoke  []float64 // seconds of audio in each clip
 	Grade  *DrillGrade
 	Prev   int // the score before a retry, or -1
@@ -130,6 +135,8 @@ type Drills struct {
 	logf   func(format string, a ...any)
 	prompt func(ctx context.Context, kind string, level int) ([]DrillItem, error)
 	grade  func(ctx context.Context, d *drill) (*DrillGrade, error)
+	// Voice speaks a text in Sensei's voice and returns a WAV file.
+	Voice func(ctx context.Context, text string) ([]byte, error)
 	// OnGrade gets a student's graded drill, to save its mistakes.
 	OnGrade func(token string, kind string, g *DrillGrade)
 }
@@ -180,7 +187,7 @@ func (g *Drills) Start(token, kind string, level, length int) {
 	if slices.Contains(drillLengths, length) {
 		d.Length = length
 	}
-	d.Phase, d.Items, d.Clips, d.Spoke, d.Grade = "preparing", nil, nil, nil, nil
+	d.Phase, d.Items, d.Audio, d.Clips, d.Spoke, d.Grade = "preparing", nil, nil, nil, nil, nil
 	d.gen++
 	gen := d.gen
 	g.notify(token)
@@ -188,18 +195,29 @@ func (g *Drills) Start(token, kind string, level, length int) {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		items, err := g.prompt(ctx, kind, d.Level)
+		var audio [][]byte
+		what, msg := "prompts", "Could not make a prompt. Try again."
+		if err == nil && kind == "repro" {
+			audio, err = g.speakAll(ctx, items)
+			what, msg = "voice", "Sensei's voice failed. Try again."
+		}
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		if d.gen != gen || d.Phase != "preparing" {
 			return
 		}
 		if err != nil {
-			g.logf("drill prompts: %v", err)
-			d.Phase, d.Err = "setup", "Could not make a prompt. Try again."
+			g.logf("drill %s: %v", what, err)
+			d.Phase, d.Err = "setup", msg
 			g.notify(token)
 			return
 		}
-		d.Items, d.Secs = items, drillSecs(kind, d.Level, d.Length, len(items))
+		d.Items, d.Audio, d.Secs = items, audio, drillSecs(kind, d.Level, d.Length, len(items))
+		if kind == "repro" {
+			for i, a := range audio {
+				d.Secs[i] = reproSecs(wavSecs(a))
+			}
+		}
 		d.Phase = "ready"
 		g.notify(token)
 	}()
@@ -219,8 +237,35 @@ func drillSecs(kind string, level, length, n int) []int {
 	return s
 }
 
-// wavSecs is the length of a 16 kHz mono 16-bit WAV, the format record.js sends.
-func wavSecs(wav []byte) float64 { return float64(max(0, len(wav)-44)) / 32000 }
+// speakAll speaks every passage in Sensei's voice, all at once.
+func (g *Drills) speakAll(ctx context.Context, items []DrillItem) ([][]byte, error) {
+	if g.Voice == nil {
+		return nil, errors.New("no voice")
+	}
+	out, errs := make([][]byte, len(items)), make([]error, len(items))
+	var wg sync.WaitGroup
+	for i, it := range items {
+		wg.Go(func() { out[i], errs[i] = g.Voice(ctx, it.Prompt) })
+	}
+	wg.Wait()
+	return out, errors.Join(errs...)
+}
+
+// reproSecs is the time to say a passage from memory: a learner speaks more
+// slowly than Sensei, and needs a moment to start.
+func reproSecs(heard float64) int { return int(heard*1.6+0.5) + 4 }
+
+// wavSecs is the length of a 16-bit WAV, from the byte rate in its header.
+func wavSecs(wav []byte) float64 {
+	if len(wav) <= 44 {
+		return 0
+	}
+	rate := int(wav[28]) | int(wav[29])<<8 | int(wav[30])<<16 | int(wav[31])<<24
+	if rate == 0 {
+		return 0
+	}
+	return float64(len(wav)-44) / float64(rate)
+}
 
 // Clip stores the answer to clip i. After the last clip, grading starts.
 func (g *Drills) Clip(token string, i int, wav []byte) {
@@ -371,8 +416,11 @@ func (g *Drills) askGemini(ctx context.Context, what string, parts []*genai.Part
 func (g *Drills) genPrompts(ctx context.Context, kind string, level int) ([]DrillItem, error) {
 	lv, pos := splitLv(level)
 	n := drillCards
-	if kind == "talk" || kind == "pressure" {
+	switch kind {
+	case "talk", "pressure":
 		n = 1
+	case "repro":
+		n = reproCards
 	}
 	prompt, err := render("drill_prompt.txt", map[string]any{"Kind": kind, "Level": lv, "Pos": pos, "Desc": levelDesc[lv], "N": n})
 	if err != nil {
@@ -509,6 +557,27 @@ func (g *Drills) Mount(mux *http.ServeMux, who func(*http.Request) (Who, bool)) 
 	post("retry", func(u Who, _ *http.Request) { g.Retry(u.Token) })
 	post("regrade", func(u Who, _ *http.Request) { g.Regrade(u.Token) }) //nolint:contextcheck // grading outlives the request
 	post("setup", func(u Who, _ *http.Request) { g.Setup(u.Token) })
+	mux.HandleFunc("GET /speak/audio", func(w http.ResponseWriter, req *http.Request) {
+		u, ok := who(req)
+		if !ok {
+			http.Error(w, "sign in", http.StatusUnauthorized)
+			return
+		}
+		i := qint(req, "i")
+		g.mu.Lock()
+		var wav []byte
+		if d := g.ds[u.Token]; d != nil && i >= 0 && i < len(d.Audio) {
+			wav = d.Audio[i]
+		}
+		g.mu.Unlock()
+		if wav == nil {
+			http.NotFound(w, req)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/wav")
+		w.Header().Set("Cache-Control", "private, no-store")
+		_, _ = w.Write(wav) // the client went away
+	})
 	// clip takes the recording as a raw WAV body, not Datastar signals.
 	mux.HandleFunc("POST /speak/clip", func(w http.ResponseWriter, req *http.Request) {
 		u, ok := who(req)
