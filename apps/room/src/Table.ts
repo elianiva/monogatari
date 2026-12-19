@@ -52,7 +52,13 @@ type Bindings = Readonly<{
 const instance = Effect.fn('Table.instance')(function* ({ state, db, writer, gemini }: Bindings) {
   const d1 = d1Sql(yield* db.raw)
   const pool = yield* makePool(durableSql(state.raw.storage), writer).pipe(Effect.orDie)
-  const runner = makeJobRunner({ writer, gemini, pool, d1 })
+  const runner = makeJobRunner({
+    writer,
+    gemini,
+    pool,
+    d1,
+    current: Effect.sync(() => current),
+  })
   const permit = yield* Semaphore.make(1)
 
   const saved = yield* state.storage.get<unknown>(STATE_KEY)

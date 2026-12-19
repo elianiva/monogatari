@@ -204,6 +204,12 @@ export const Job = Schema.Union([
     /** The pool the host keeps for this point at this level. */
     pool: Schema.String,
   }),
+  /** A player reported a question: drop it from its pool so it is never asked again. */
+  Schema.TaggedStruct('grammar.report', {
+    /** The pool the question came from: `<pointId>@<level>`, for every kind. */
+    pool: Schema.String,
+    exerciseId: Schema.String,
+  }),
   Schema.TaggedStruct('grammar.judge', {
     point: GrammarPoint,
     exercise: WriteExercise,
@@ -232,6 +238,7 @@ export interface JobResult {
   readonly 'story.plan': Plan
   readonly 'story.line': LineData
   readonly 'grammar.exercises': ReadonlyArray<Exercise>
+  readonly 'grammar.report': null
   readonly 'grammar.judge': Verdict
   readonly 'reading.judge': Pron
   readonly 'reading.annotate': ReadonlyArray<ReadingSentence>
@@ -244,6 +251,7 @@ export const JobTag = Schema.Literals([
   'story.plan',
   'story.line',
   'grammar.exercises',
+  'grammar.report',
   'grammar.judge',
   'reading.judge',
   'reading.annotate',

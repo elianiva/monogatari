@@ -29,6 +29,8 @@ const offline: WriterSettings = {}
 /** A writer whose `exercises` writes fresh choice questions, like Go's batch of at least four. */
 const fakeWriter = () => {
   const asked: Array<number> = []
+  /** The ids of the questions each call was shown as already written. */
+  const shown: Array<ReadonlyArray<string>> = []
   let next = 0
   const choice = (): Exercise => {
     next++
@@ -50,14 +52,15 @@ const fakeWriter = () => {
     script: () => Effect.die('unused'),
     annotate: () => Effect.die('unused'),
     judgeWrite: () => Effect.die('unused'),
-    exercises: (settings, _g, _level, kind, n) =>
+    exercises: (settings, _g, _level, kind, n, existing = []) =>
       Effect.sync(() => {
         if (settings.openRouter === undefined) return mockExercises(kind, n)
         asked.push(n)
+        shown.push(existing.map((e) => e.id))
         return Array.from({ length: Math.min(Math.max(n, 4), 8) }, choice)
       }),
   }
-  return { writer, asked }
+  return { writer, asked, shown }
 }
 
 describe('question pool', () => {
@@ -95,11 +98,50 @@ describe('question pool', () => {
       const { writer, asked } = fakeWriter()
       const pool = yield* makePool(memorySql(), writer)
       yield* pool.take(online, job(2))
-      yield* pool.topUp(online, job(2))
+      yield* pool.topUp(online, point, 'N4', 'choice')
       assert.deepStrictEqual(asked, [2, POOL_TARGET.choice - 4])
       assert.strictEqual((yield* pool.list(poolKey(job(2)))).length, 12)
-      yield* pool.topUp(online, job(2))
+      yield* pool.topUp(online, point, 'N4', 'choice')
       assert.strictEqual((yield* pool.list(poolKey(job(2)))).length, POOL_TARGET.choice)
+    }),
+  )
+
+  it.effect('shows the writer the questions the pool already has', () =>
+    Effect.gen(function* () {
+      const { writer, shown } = fakeWriter()
+      const pool = yield* makePool(memorySql(), writer)
+      yield* pool.take(online, job(4))
+      yield* pool.take(online, job(5))
+      assert.deepStrictEqual(shown, [[], ['q1', 'q2', 'q3', 'q4']])
+    }),
+  )
+
+  it.effect('drops a reported question from its pool, and only from its pool', () =>
+    Effect.gen(function* () {
+      const { writer } = fakeWriter()
+      const sql = memorySql()
+      const pool = yield* makePool(sql, writer)
+      yield* pool.take(online, job(4))
+      const other = { ...job(4), pool: 'other@N4' }
+      yield* pool.take(online, other)
+      yield* pool.remove(`${point.id}@N4`, 'q2')
+      const left = yield* pool.list(poolKey(job(4)))
+      assert.deepStrictEqual(
+        left.map((e) => e.id),
+        ['q1', 'q3', 'q4'],
+      )
+      assert.strictEqual((yield* pool.list(poolKey(other))).length, 4)
+      // A write question of the point is dropped too: the report covers every kind.
+      yield* sql.run('INSERT INTO questions(pool, id, body) VALUES(?, ?, ?)', [
+        `${point.id}@N4/write`,
+        'w9',
+        '{}',
+      ])
+      yield* pool.remove(`${point.id}@N4`, 'w9')
+      assert.strictEqual(
+        (yield* sql.all('SELECT id FROM questions WHERE id = ?', ['w9'])).length,
+        0,
+      )
     }),
   )
 
@@ -119,7 +161,7 @@ describe('question pool', () => {
       const { writer, asked } = fakeWriter()
       const pool = yield* makePool(memorySql(), writer)
       const taken = yield* pool.take(offline, job(3))
-      yield* pool.topUp(offline, job(3))
+      yield* pool.topUp(offline, point, 'N4', 'choice')
       assert.strictEqual(taken.length, 3)
       assert.deepStrictEqual(asked, [])
       assert.strictEqual((yield* pool.list(poolKey(job(3)))).length, 0)

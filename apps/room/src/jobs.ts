@@ -6,6 +6,7 @@ import {
   type ScriptEntry,
   type Writer,
 } from '@monogatari/ai'
+import type { Exercise } from '@monogatari/rpc/content'
 import type { Job, JobTag, Reason, TableEvent } from '@monogatari/rpc/table'
 import { Sql, type StoreError } from '@monogatari/store/Sql'
 import { readSettings, saveLevel, saveLookups } from '@monogatari/store/table'
@@ -26,6 +27,8 @@ export type JobDeps = Readonly<{
   pool: QuestionPool
   /** D1: the admin's settings and the student profiles. */
   d1: Sql['Service']
+  /** The table's state now, to see whether a game is still the one a job started for. */
+  current: Effect.Effect<TableState>
 }>
 
 type Feed<R> = (event: TableEvent) => Effect.Effect<void, never, R>
@@ -105,6 +108,20 @@ const lineAnswerer =
     return feed({ _tag: 'JobDone', id, tag: 'story.line', result: entry.line })
   }
 
+/** Passes questions through, and marks `found` when there are any. */
+const noteFound =
+  (found: { value: boolean }) =>
+  (questions: ReadonlyArray<Exercise>): ReadonlyArray<Exercise> => {
+    if (questions.length > 0) found.value = true
+    return questions
+  }
+
+/** The players' levels, once each, in Go's sorted order. */
+const levelsOf = (state: TableState) => {
+  const levels = new Set(state.story.players.map((p) => p.level))
+  return [...levels].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+}
+
 export const makeJobRunner = (deps: JobDeps) => {
   const settings: Effect.Effect<RoomSettings, StoreError> = readSettings.pipe(
     Effect.map(roomSettings),
@@ -141,17 +158,14 @@ export const makeJobRunner = (deps: JobDeps) => {
       case 'story.line':
         return lines(feed, [started], undefined)
       case 'grammar.exercises':
-        return Effect.gen(function* () {
-          const s = yield* Effect.result(settings)
-          yield* answer(
-            feed,
-            id,
-            job._tag,
-            Result.isSuccess(s) ? deps.pool.take(s.success.writer, job) : Effect.fail(s.failure),
-          )
-          // Refill the pool after the answer, so later games see new questions.
-          if (Result.isSuccess(s)) yield* deps.pool.topUp(s.success.writer, job)
-        })
+        return grammar(feed, [started], undefined)
+      case 'grammar.report':
+        return answer(
+          feed,
+          id,
+          job._tag,
+          deps.pool.remove(job.pool, job.exerciseId).pipe(Effect.as(null)),
+        )
       case 'grammar.judge':
         return answer(
           feed,
@@ -238,8 +252,42 @@ export const makeJobRunner = (deps: JobDeps) => {
   }
 
   /**
+   * The question jobs of one grammar game, answered from the pools as Go's
+   * `generateGrammar` did. Once every one has answered, if the game is still
+   * the one they were for and any question was found, each pool of the point
+   * is topped up: both kinds, for every level of the game's players.
+   */
+  const grammar = <R>(
+    feed: Feed<R>,
+    started: ReadonlyArray<Started>,
+    state: TableState | undefined,
+  ): Effect.Effect<void, never, R> =>
+    Effect.gen(function* () {
+      const s = yield* Effect.result(settings)
+      const found = { value: false }
+      const work: Array<Effect.Effect<void, never, R>> = []
+      for (const { id, job } of started) {
+        if (job._tag !== 'grammar.exercises') continue
+        const take = Result.isFailure(s)
+          ? Effect.fail(s.failure)
+          : deps.pool.take(s.success.writer, job).pipe(Effect.map(noteFound(found)))
+        work.push(answer(feed, id, job._tag, take))
+      }
+      yield* Effect.all(work, { concurrency: 'unbounded', discard: true })
+      const point = state?.story.point
+      if (Result.isFailure(s) || !found.value || point === undefined || state === undefined) return
+      const now = yield* deps.current
+      if (now.story.genId !== state.story.genId) return
+      for (const level of levelsOf(state)) {
+        yield* deps.pool.topUp(s.success.writer, point, level, 'choice')
+        yield* deps.pool.topUp(s.success.writer, point, level, 'write')
+      }
+    }).pipe(Effect.withSpan('Table.grammar'))
+
+  /**
    * The work for the jobs one step started: one task per job, except the line
-   * jobs, which share one task. The caller runs each task in the background.
+   * jobs and the question jobs, which each share one task. The caller runs each
+   * task in the background.
    */
   const tasks = <R>(
     feed: Feed<R>,
@@ -247,8 +295,12 @@ export const makeJobRunner = (deps: JobDeps) => {
     state: TableState,
   ): Array<Effect.Effect<void, never, R>> => {
     const lineJobs = jobs.filter((j) => j.job._tag === 'story.line')
-    const out = jobs.filter((j) => j.job._tag !== 'story.line').map((j) => single(feed, j))
+    const questionJobs = jobs.filter((j) => j.job._tag === 'grammar.exercises')
+    const out = jobs
+      .filter((j) => j.job._tag !== 'story.line' && j.job._tag !== 'grammar.exercises')
+      .map((j) => single(feed, j))
     if (lineJobs.length > 0) out.push(lines(feed, lineJobs, state))
+    if (questionJobs.length > 0) out.push(grammar(feed, questionJobs, state))
     return out
   }
 

@@ -1,5 +1,5 @@
 import { GenerateError, isOnline, type Writer, type WriterSettings } from '@monogatari/ai'
-import { Exercise } from '@monogatari/rpc/content'
+import { Exercise, type GrammarPoint } from '@monogatari/rpc/content'
 import type { JobOf } from '@monogatari/rpc/table'
 import type { Sql, StoreError } from '@monogatari/store/Sql'
 import { Effect, Random, Result, Schema } from 'effect'
@@ -27,14 +27,27 @@ export interface QuestionPool {
     settings: WriterSettings,
     job: ExercisesJob,
   ) => Effect.Effect<ReadonlyArray<Exercise>, GenerateError | StoreError>
-  /** Fills the job's pool toward its target. One run per pool at a time; failures are logged. */
-  readonly topUp: (settings: WriterSettings, job: ExercisesJob) => Effect.Effect<void>
+  /**
+   * Fills the pool of a point at a level and kind toward its target, as Go's
+   * `topUp` did. One run per pool at a time; failures are logged.
+   */
+  readonly topUp: (
+    settings: WriterSettings,
+    point: GrammarPoint,
+    level: ExercisesJob['level'],
+    kind: ExercisesJob['kind'],
+  ) => Effect.Effect<void>
+  /** Drops a reported question from every kind of its pool, as Go's `exStore.remove` did. */
+  readonly remove: (pool: string, exerciseId: string) => Effect.Effect<void, StoreError>
   /** The questions a pool holds, in the order they were stored. */
   readonly list: (pool: string) => Effect.Effect<ReadonlyArray<Exercise>, StoreError>
 }
 
 /** The pool a job draws from: `<pointId>@<level>/<kind>`. */
 export const poolKey = (job: ExercisesJob): string => `${job.pool}/${job.kind}`
+
+/** The pool of a point at a level, without its kind: Go's `poolID`. */
+const poolOf = (point: GrammarPoint, level: string): string => `${point.id}@${level}`
 
 const Stored = Schema.Struct({ body: Schema.String })
 const ExerciseJson = Schema.fromJsonString(Exercise)
@@ -83,18 +96,25 @@ export const makePool = Effect.fn('QuestionPool.make')(function* (
     if (statements.length > 0) yield* sql.batch(statements)
   })
 
-  /** Asks the writer for questions, keeps the ones of the job's kind, and stores them. */
+  /**
+   * Asks the writer for questions, showing it the ones the pool has so it
+   * writes new ones, keeps the ones of the pool's kind, and stores them.
+   */
   const fill = Effect.fn('QuestionPool.fill')(function* (
     settings: WriterSettings,
-    job: ExercisesJob,
+    key: string,
+    point: GrammarPoint,
+    level: ExercisesJob['level'],
+    kind: ExercisesJob['kind'],
     need: number,
   ) {
-    const tag = job.kind === 'write' ? 'Write' : 'Choice'
-    const written = yield* writer.exercises(settings, job.point, job.level, job.kind, need)
+    const tag = kind === 'write' ? 'Write' : 'Choice'
+    const existing = yield* list(key)
+    const written = yield* writer.exercises(settings, point, level, kind, need, existing)
     const keep = written.filter((e) => e._tag === tag)
-    yield* add(poolKey(job), keep)
+    yield* add(key, keep)
     yield* Effect.logInfo(
-      `grammar ${job.point.pattern}: stored ${keep.length}/${written.length} ${job.kind} questions`,
+      `grammar ${point.pattern}: stored ${keep.length}/${written.length} ${kind} questions`,
     )
     if (keep.length === 0) {
       return yield* new GenerateError({ message: 'every question was rejected by the reviewer' })
@@ -111,7 +131,9 @@ export const makePool = Effect.fn('QuestionPool.make')(function* (
     const key = poolKey(job)
     let have = yield* list(key)
     if (have.length < job.count) {
-      const filled = yield* Effect.result(fill(settings, job, job.count - have.length))
+      const filled = yield* Effect.result(
+        fill(settings, key, job.point, job.level, job.kind, job.count - have.length),
+      )
       if (Result.isFailure(filled)) {
         if (have.length === 0) return yield* filled.failure
         yield* Effect.logWarning(`grammar ${key}: ${filled.failure.message}`)
@@ -129,21 +151,31 @@ export const makePool = Effect.fn('QuestionPool.make')(function* (
 
   const topUp = Effect.fn('QuestionPool.topUp')(function* (
     settings: WriterSettings,
-    job: ExercisesJob,
+    point: GrammarPoint,
+    level: ExercisesJob['level'],
+    kind: ExercisesJob['kind'],
   ) {
     if (!isOnline(settings)) return
-    const key = poolKey(job)
+    const key = `${poolOf(point, level)}/${kind}`
     if (filling.has(key)) return
     filling.add(key)
     yield* Effect.gen(function* () {
-      const have = yield* list(key)
-      const need = POOL_TARGET[job.kind] - have.length
-      if (need > 0) yield* fill(settings, job, need).pipe(Effect.timeout('5 minutes'))
+      const need = POOL_TARGET[kind] - (yield* list(key)).length
+      if (need > 0)
+        yield* fill(settings, key, point, level, kind, need).pipe(Effect.timeout('5 minutes'))
     }).pipe(
       Effect.catch((error) => Effect.logWarning(`top up ${key}: ${error.message}`)),
       Effect.ensuring(Effect.sync(() => filling.delete(key))),
     )
   })
 
-  return { take, topUp, list } satisfies QuestionPool
+  const remove = Effect.fn('QuestionPool.remove')(function* (pool: string, exerciseId: string) {
+    yield* sql.run('DELETE FROM questions WHERE pool IN (?, ?) AND id = ?', [
+      `${pool}/choice`,
+      `${pool}/write`,
+      exerciseId,
+    ])
+  })
+
+  return { take, topUp, remove, list } satisfies QuestionPool
 })

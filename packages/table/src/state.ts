@@ -225,6 +225,7 @@ export const JobTag = Schema.Literals([
   'story.plan',
   'story.line',
   'grammar.exercises',
+  'grammar.report',
   'grammar.judge',
   'reading.judge',
   'reading.annotate',

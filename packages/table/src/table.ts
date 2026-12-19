@@ -1070,7 +1070,18 @@ const storyIntent = (c: Ctx, who: Viewer, intent: Intent): void => {
       )
         return
       if (!st.players.some((p) => p.token === token && !p.left)) return
-      if (!st.reports.includes(t.exercise.id)) st.reports.push(t.exercise.id)
+      // Go's Report: once per question per game, it drops the question from its pool.
+      if (st.reports.includes(t.exercise.id) || st.point === undefined) return
+      st.reports.push(t.exercise.id)
+      c.start(
+        'grammar.report',
+        {
+          _tag: 'grammar.report',
+          pool: `${st.point.id}@${t.exercise.level}`,
+          exerciseId: t.exercise.id,
+        },
+        st.genId,
+      )
       return
     }
     case 'profile.level': {
@@ -1506,6 +1517,7 @@ const jobDone = (c: Ctx, id: string, tag: JobDone['tag'], result: unknown): void
         rd.phase = 'reading'
       return
     }
+    case 'grammar.report':
     case 'profile.level':
     case 'profile.lookups':
       return

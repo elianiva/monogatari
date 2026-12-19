@@ -131,9 +131,32 @@ describe('grammar game', () => {
       makeWrite('w3'),
     ])
     t.act(A, { _tag: 'story.ready' })
+    // Before the answer the turn is not at its result, so a report does not count.
+    t.act(A, { _tag: 'story.report' })
+    expect(t.state.story.reports).toEqual([])
+    expect(t.jobs.filter((j) => j._tag === 'grammar.report')).toEqual([])
     t.act(A, { _tag: 'story.answer', option: 1 })
     t.act(A, { _tag: 'story.report' })
     expect(t.state.story.reports).toEqual(['c1'])
+    expect(t.lastJob('grammar.report')).toEqual({
+      _tag: 'grammar.report',
+      pool: `${firstPoint.id}@N5`,
+      exerciseId: 'c1',
+    })
+    // A second report of the same question counts once, as in Go.
+    t.act(A, { _tag: 'story.report' })
+    expect(t.jobs.filter((j) => j._tag === 'grammar.report')).toHaveLength(1)
+    // A watcher cannot report.
+    t.connect(B)
+    t.act(A, { _tag: 'story.next' })
+    t.act(A, { _tag: 'story.answer', option: 1 })
+    t.act(B, { _tag: 'story.report' })
+    expect(t.jobs.filter((j) => j._tag === 'grammar.report')).toHaveLength(1)
+    // Its null result is accepted and changes nothing.
+    const report = must(t.pending('grammar.report')[0])
+    const before = t.state.story
+    t.done(report.id, 'grammar.report', null)
+    expect(t.state.story).toEqual(before)
   })
 
   test('when no question can be written the game returns to the lobby', () => {
