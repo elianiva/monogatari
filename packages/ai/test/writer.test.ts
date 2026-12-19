@@ -1,0 +1,596 @@
+import { beforeEach, describe, expect, layer } from '@effect/vitest'
+import { Duration, Effect, Fiber } from 'effect'
+import { TestClock } from 'effect/testing'
+import { Writer } from '../src/writer.ts'
+import { LanguageModel } from '../src/language-model.ts'
+import type { PlayerInfo } from '../src/writer.ts'
+import { makeFakeHttp, writerLayer, languageModelLayer } from './harness.ts'
+
+const players: ReadonlyArray<PlayerInfo> = [
+  { index: 0, name: 'Budi', level: 'Low N5', pos: 'lower', levelDesc: 'beginner' },
+]
+const gemini = { gemini: 'g-key', model: 'gemini-3.6-flash' }
+
+const planJSON = {
+  scenario: { title: 'カフェ', setting: 'A café.', premise: 'Friends meet.', mood: 'calm' },
+  characters: [
+    { player: 0, name: 'ハル', emoji: '', personality: 'kind', speechStyle: 'casual polite' },
+    { player: 1, name: 'ミオ', emoji: '🐼', personality: 'calm', speechStyle: 'polite' },
+  ],
+  briefings: [
+    {
+      player: 0,
+      reading: '雨[あめ]です。',
+      readingEn: 'It rains.',
+      goal: 'g',
+      teach: 't',
+      words: [],
+    },
+    { player: 1, reading: 'b', readingEn: 'b', goal: 'g', teach: 't', words: [] },
+  ],
+  linePlan: [
+    { index: 0, player: 0, beat: 'A rainy day begins.', grammar: 'が', mood: 'calm' },
+    { index: 1, player: 1, beat: 'A friend arrives.', grammar: 'と', mood: 'weird' },
+  ],
+}
+
+const lineJSON = {
+  chunks: [
+    [{ text: '今日', reading: 'きょう' }, { text: 'は' }],
+    [{ text: '雨', reading: 'あめ' }],
+    [{ text: 'です' }],
+  ],
+  acceptedOrders: [
+    [0, 1, 2],
+    [1, 0, 2],
+    [0, 2, 1],
+  ],
+  english: 'It rains today.',
+  quiz: { question: 'q', options: ['a', 'b', 'c', 'd'], answer: 1, explanation: 'why' },
+}
+
+const fake = makeFakeHttp()
+beforeEach(() => {
+  fake.requests.length = 0
+  fake.queue.length = 0
+})
+
+describe('Writer.plan', () => {
+  layer(writerLayer(fake))('plays the offline mock without a key and makes no request', (it) => {
+    it.effect('runs', () =>
+      Effect.gen(function* () {
+        const writer = yield* Writer
+        const plan = yield* writer.plan({}, players, 8)
+        expect(plan.scenario.title).toBe('雨の日のカフェ')
+        expect(plan.linePlan).toHaveLength(8)
+        expect(fake.requests).toHaveLength(0)
+      }),
+    )
+  })
+
+  layer(writerLayer(fake))(
+    'retries on an HTTP error and a rejected plan, sending the rejection back',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          // Attempt 1: HTTP 500, attempt 2: bad JSON, attempt 3: plan too short, attempt 4: good.
+          fake.status(500, 'upstream down')
+          fake.chat('not json')
+          fake.chat(JSON.stringify({ ...planJSON, linePlan: [planJSON.linePlan[0]] }))
+          fake.chat(JSON.stringify(planJSON))
+          const writer = yield* Writer
+          const fiber = yield* Effect.forkChild(
+            writer.plan({ ...gemini, models: 'gemini-3.6-flash,gemini-3.5-flash' }, players, 2),
+          )
+          yield* TestClock.adjust(Duration.seconds(60))
+          const plan = yield* Fiber.join(fiber)
+          expect(plan.characters).toHaveLength(1)
+          expect(plan.characters[0]?.emoji).toBe('🙂')
+          expect(plan.linePlan[1]?.mood).toBe('calm')
+          expect(fake.requests).toHaveLength(4)
+          // A picked model beats the list, so every attempt asks for it.
+          const models = fake.requests.map((r) => JSON.parse(r.body).model)
+          expect(models).toEqual([
+            'gemini-3.6-flash',
+            'gemini-3.6-flash',
+            'gemini-3.6-flash',
+            'gemini-3.6-flash',
+          ])
+          // A rejected reply sends the rejection back as a second user message; an HTTP failure clears it.
+          const third = JSON.parse(fake.requests[2]?.body ?? '{}')
+          expect(third.messages).toHaveLength(2)
+          expect(third.messages[1].content).toContain(
+            'Your previous JSON was rejected: invalid JSON',
+          )
+          expect(JSON.parse(fake.requests[1]?.body ?? '{}').messages).toHaveLength(1)
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))('fails with GenerateError after four bad attempts', (it) => {
+    it.effect('runs', () =>
+      Effect.gen(function* () {
+        for (let i = 0; i < 4; i++) fake.status(500, 'down')
+        const writer = yield* Writer
+        const fiber = yield* Effect.forkChild(Effect.exit(writer.plan(gemini, players, 2)))
+        yield* TestClock.adjust(Duration.seconds(60))
+        const exit = yield* Fiber.join(fiber)
+        expect(exit._tag).toBe('Failure')
+        expect(fake.requests).toHaveLength(4)
+      }),
+    )
+  })
+
+  layer(writerLayer(fake))(
+    'falls back to plain mode when the model rejects JSON mode with 400, and remembers it',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          fake.status(400, 'response_format is not supported')
+          fake.chat(JSON.stringify(planJSON))
+          fake.chat(JSON.stringify(planJSON))
+          const writer = yield* Writer
+          yield* writer.plan({ ...gemini, model: 'm1' }, players, 2)
+          expect(fake.requests).toHaveLength(2)
+          expect(JSON.parse(fake.requests[0]?.body ?? '{}').response_format).toEqual({
+            type: 'json_object',
+          })
+          expect('response_format' in JSON.parse(fake.requests[1]?.body ?? '{}')).toBe(false)
+          // The next call goes straight to plain mode.
+          yield* writer.plan({ ...gemini, model: 'm1' }, players, 2)
+          expect(fake.requests).toHaveLength(3)
+          expect('response_format' in JSON.parse(fake.requests[2]?.body ?? '{}')).toBe(false)
+        }),
+      )
+    },
+  )
+})
+
+describe('Writer.line', () => {
+  const plan = {
+    scenario: { title: 't', setting: 's', premise: 'p', mood: 'calm' },
+    characters: [
+      { player: 0, name: 'ハル', emoji: '🦊', personality: 'kind', speechStyle: 'polite' },
+    ],
+    briefings: [],
+    linePlan: [{ index: 0, player: 0, beat: 'b', grammar: 'g', mood: 'calm' }],
+  }
+
+  layer(writerLayer(fake))(
+    'accepts a good line, checks it, and asks for the right model with the prompt',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          fake.chat(JSON.stringify(lineJSON))
+          const writer = yield* Writer
+          const d = yield* writer.line(
+            { ...gemini, model: 'gemini-4-hydrogen' },
+            plan,
+            players,
+            0,
+            [],
+          )
+          // checkLine drops the order that moves the last chunk, and adds the punctuation-free check.
+          expect(d.acceptedOrders).toEqual([
+            [0, 1, 2],
+            [1, 0, 2],
+          ])
+          // The sentence "今日は雨です" has no final punctuation; the line's last chunk was extended with 。 by checkLine.
+          const req = JSON.parse(fake.requests[0]?.body ?? '{}')
+          expect(req.model).toBe('gemini-4-hydrogen')
+          expect(req.messages[0].content).toContain('Learner level: lower JLPT N5')
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    'rejects a line with a kanji chunk that has no furigana and retries',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          fake.chat(
+            JSON.stringify({
+              ...lineJSON,
+              chunks: [[{ text: '雨' }], [{ text: 'が' }], [{ text: 'です' }]],
+            }),
+          )
+          fake.chat(JSON.stringify(lineJSON))
+          const writer = yield* Writer
+          yield* writer.line(gemini, plan, players, 0, [])
+          expect(fake.requests).toHaveLength(2)
+          const second = JSON.parse(fake.requests[1]?.body ?? '{}')
+          expect(second.messages[1]?.content ?? '').toContain('has kanji but no furigana')
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    'runs the judge when judge is on, rejects an unnatural line, and drops bad orders',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          const reply = (body: unknown) => fake.chat(JSON.stringify(body))
+          // First write: the judge says the line is unnatural. Retry: the judge accepts it and drops order 1.
+          reply(lineJSON)
+          reply({
+            natural: false,
+            answer_ok: true,
+            bad_orders: [],
+            narration: false,
+            note: 'weird',
+          })
+          reply(lineJSON)
+          reply({ natural: true, answer_ok: true, bad_orders: [1], narration: false, note: '' })
+          const writer = yield* Writer
+          const d = yield* writer.line({ ...gemini, judge: true }, plan, players, 0, [])
+          expect(d.acceptedOrders).toEqual([[0, 1, 2]])
+          // The judge prompt goes to the first model, with JSON mode.
+          const judge = JSON.parse(fake.requests[1]?.body ?? '{}')
+          expect(judge.messages[0].content).toContain(
+            'You review one line of a Japanese learning game.',
+          )
+          expect(judge.messages[0].content).toContain('narration')
+          expect(judge.response_format).toEqual({ type: 'json_object' })
+        }),
+      )
+    },
+  )
+})
+
+describe('Writer.exercises', () => {
+  const g = {
+    id: 'n4-x',
+    level: 'N4' as const,
+    pattern: '〜てしまう',
+    meaning: 'finish completely',
+    form: 'V-te',
+  }
+
+  layer(writerLayer(fake))(
+    'checks each choice, verifies it with the judge, and keeps only verified items',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          const good = {
+            sentence: '宿題[しゅくだい]をして＿＿。',
+            options: ['しまう', 'しまった', 'しまい', 'しまえ'],
+            answer: 0,
+            english: 'I will finish the homework.',
+            explanation: 'てしまう finishes it.',
+          }
+          const bad = { ...good, sentence: 'no blank here' }
+          fake.chat(JSON.stringify({ items: [good, bad] }))
+          fake.chat(JSON.stringify({ correct: [0], uses_grammar: true, note: '' }))
+          const writer = yield* Writer
+          const items = yield* writer.exercises(
+            { ...gemini, judge: true },
+            g,
+            'Low N4',
+            'choice',
+            1,
+          )
+          expect(items).toHaveLength(1)
+          expect(items[0]?._tag).toBe('Choice')
+          expect(items[0]?.level).toBe('Low N4')
+          // Batch size is clamped to at least 4 and at most 8.
+          expect(JSON.parse(fake.requests[0]?.body ?? '{}').messages[0].content).toContain(
+            'Write 4 different questions',
+          )
+          // The check prompt asks about the option marked.
+          expect(JSON.parse(fake.requests[1]?.body ?? '{}').messages[0].content).toContain(
+            'Marked correct: 0',
+          )
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    'rejects a choice whose reviewer finds a different correct option',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          const good = {
+            sentence: '宿題[しゅくだい]をして＿＿。',
+            options: ['しまう', 'しまった', 'しまい', 'しまえ'],
+            answer: 0,
+            english: 'e',
+            explanation: 'x',
+          }
+          fake.chat(JSON.stringify({ items: [good] }))
+          fake.chat(JSON.stringify({ correct: [0, 1], uses_grammar: true, note: 'two work' }))
+          const writer = yield* Writer
+          const items = yield* writer.exercises(
+            { ...gemini, judge: true },
+            g,
+            'Low N4',
+            'choice',
+            4,
+          )
+          expect(items).toHaveLength(0)
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    'keeps a choice when the reviewer call fails: the review is advisory',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          const good = {
+            sentence: '宿題[しゅくだい]をして＿＿。',
+            options: ['しまう', 'しまった', 'しまい', 'しまえ'],
+            answer: 0,
+            english: 'e',
+            explanation: 'x',
+          }
+          fake.chat(JSON.stringify({ items: [good] }))
+          fake.status(500, 'down')
+          const writer = yield* Writer
+          const items = yield* writer.exercises(
+            { ...gemini, judge: true },
+            g,
+            'Low N4',
+            'choice',
+            4,
+          )
+          expect(items).toHaveLength(1)
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))('writes exercises and plays the mock without a key', (it) => {
+    it.effect('runs', () =>
+      Effect.gen(function* () {
+        const writer = yield* Writer
+        const items = yield* writer.exercises({}, g, 'Low N4', 'write', 2)
+        expect(items.map((e) => e._tag)).toEqual(['Write', 'Write'])
+        expect(items[0]?.id).toBe('mock-write-0')
+      }),
+    )
+  })
+})
+
+describe('Writer.judgeWrite', () => {
+  const g = { id: 'n4-x', level: 'N4' as const, pattern: '〜てしまう', meaning: 'm', form: 'f' }
+  const e = {
+    _tag: 'Write' as const,
+    id: 'id',
+    stem: '宿題[しゅくだい]は',
+    task: 'Say what you did.',
+    model: '宿題[しゅくだい]はしてしまいました。',
+    english: 'I finished the homework.',
+    level: 'Low N4',
+  }
+
+  layer(writerLayer(fake))('returns the checked verdict from the model', (it) => {
+    it.effect('runs', () =>
+      Effect.gen(function* () {
+        fake.chat(
+          JSON.stringify({
+            ok: false,
+            fixed: '宿題[しゅくだい]はしてしまいました。',
+            feedback: 'Use てしまう.',
+          }),
+        )
+        const writer = yield* Writer
+        const v = yield* writer.judgeWrite(gemini, g, e, 'してしまいました')
+        expect(v).toEqual({
+          ok: false,
+          fixed: '宿題[しゅくだい]はしてしまいました。',
+          feedback: 'Use てしまう.',
+          checked: true,
+        })
+      }),
+    )
+  })
+
+  layer(writerLayer(fake))('returns the unchecked verdict when the model fails twice', (it) => {
+    it.effect('runs', () =>
+      Effect.gen(function* () {
+        fake.status(500, 'down')
+        fake.chat(JSON.stringify({ ok: true, fixed: '', feedback: '' }))
+        const writer = yield* Writer
+        const v = yield* writer.judgeWrite(gemini, g, e, 'x')
+        expect(v.checked).toBe(false)
+        expect(v.feedback).toBe('No one could check this answer. Compare it with the model answer.')
+      }),
+    )
+  })
+
+  layer(writerLayer(fake))('plays the offline mock without a key', (it) => {
+    it.effect('runs', () =>
+      Effect.gen(function* () {
+        const writer = yield* Writer
+        const v = yield* writer.judgeWrite({}, g, e, 'x')
+        expect(v.feedback).toContain('Offline mock')
+      }),
+    )
+  })
+})
+
+describe('LanguageModel.chat', () => {
+  layer(languageModelLayer(fake))('reports an OpenAI error object as a ChatError', (it) => {
+    it.effect('runs', () =>
+      Effect.gen(function* () {
+        fake.json(200, { error: { message: 'bad model' } })
+        const llm = yield* LanguageModel
+        const res = yield* llm
+          .chat(gemini, 'm', [{ role: 'user', content: 'hi' }], true)
+          .pipe(Effect.result)
+        expect(res._tag).toBe('Failure')
+        if (res._tag === 'Failure') expect(res.failure._tag).toBe('ChatError')
+      }),
+    )
+  })
+
+  layer(languageModelLayer(fake))(
+    'reports a non-200 status as an ApiError with the first 300 characters',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          fake.status(429, 'x'.repeat(500))
+          const llm = yield* LanguageModel
+          const res = yield* llm
+            .chat(gemini, 'm', [{ role: 'user', content: 'hi' }], false)
+            .pipe(Effect.result)
+          expect(res._tag).toBe('Failure')
+          if (res._tag === 'Failure' && res.failure._tag === 'ApiError') {
+            expect(res.failure.status).toBe(429)
+            expect(res.failure.body).toHaveLength(300)
+          }
+        }),
+      )
+    },
+  )
+
+  layer(languageModelLayer(fake))('reports a transport failure as a TransportError', (it) => {
+    it.effect('runs', () =>
+      Effect.gen(function* () {
+        fake.reply({ fail: 'connection refused' })
+        const llm = yield* LanguageModel
+        const res = yield* llm
+          .chat(gemini, 'm', [{ role: 'user', content: 'hi' }], false)
+          .pipe(Effect.result)
+        expect(res._tag).toBe('Failure')
+        if (res._tag === 'Failure') expect(res.failure._tag).toBe('TransportError')
+      }),
+    )
+  })
+
+  layer(languageModelLayer(fake))('reports an empty reply as a ChatError', (it) => {
+    it.effect('runs', () =>
+      Effect.gen(function* () {
+        fake.json(200, { choices: [{ message: { content: '   ' } }] })
+        const llm = yield* LanguageModel
+        const res = yield* llm
+          .chat(gemini, 'm', [{ role: 'user', content: 'hi' }], false)
+          .pipe(Effect.result)
+        expect(res._tag).toBe('Failure')
+        if (res._tag === 'Failure') expect(res.failure.message).toBe('empty response')
+      }),
+    )
+  })
+})
+
+describe('Writer.script and Writer.annotate', () => {
+  const fake = makeFakeHttp()
+  beforeEach(() => {
+    fake.requests.length = 0
+    fake.queue.length = 0
+  })
+
+  const plan = {
+    scenario: { title: 't', setting: 's', premise: 'p', mood: 'calm' },
+    characters: [
+      { player: 0, name: 'ハル', emoji: '🦊', personality: 'kind', speechStyle: 'polite' },
+    ],
+    briefings: [],
+    linePlan: [
+      { index: 0, player: 0, beat: 'b0', grammar: 'g', mood: 'calm' },
+      { index: 1, player: 0, beat: 'b1', grammar: 'g', mood: 'calm' },
+    ],
+  }
+
+  layer(writerLayer(fake))(
+    'writes the whole script in one call and fills missing lines with single calls',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          // One script reply with both lines; the second line is structurally bad, so it is rewritten with `line`.
+          fake.chat(
+            JSON.stringify({
+              lines: [
+                lineJSON,
+                { ...lineJSON, chunks: [[{ text: '雨' }], [{ text: 'が' }], [{ text: 'です' }]] },
+              ],
+            }),
+          )
+          fake.chat(JSON.stringify(lineJSON))
+          const writer = yield* Writer
+          const out = yield* writer.script(gemini, plan, players)
+          expect(out).toHaveLength(2)
+          expect(out[0]?.english).toBe('It rains today.')
+          expect(out[1]?.english).toBe('It rains today.')
+          // 1 script call + 1 rewrite for line 1; the judge is off.
+          expect(fake.requests).toHaveLength(2)
+          const first = JSON.parse(fake.requests[0]?.body ?? '{}')
+          expect(first.messages[0].content).toContain(
+            'Return only JSON with exactly 2 entries in "lines", in order:',
+          )
+          // The rewrite is the line prompt, which shows the beat of line 1.
+          expect(JSON.parse(fake.requests[1]?.body ?? '{}').messages[0].content).toContain(
+            'This beat: b1',
+          )
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    'rejects a script whose lines are not JSON and writes every line singly',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          // Two script attempts fail (bad JSON, then HTTP error); then each line is written on its own.
+          fake.chat('not json')
+          fake.status(500, 'down')
+          fake.chat(JSON.stringify(lineJSON))
+          fake.chat(JSON.stringify(lineJSON))
+          const writer = yield* Writer
+          const out = yield* writer.script({ ...gemini, model: 'm' }, plan, players)
+          expect(out).toHaveLength(2)
+          expect(fake.requests).toHaveLength(4)
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    'annotates a batch of sentences and rejects one that changes a character',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          const good = {
+            sentences: [
+              {
+                words: [
+                  { segs: [{ text: '駅', reading: 'えき' }], gloss: '', level: 'N5' },
+                  { segs: [{ text: 'で' }], gloss: '', level: '' },
+                ],
+                en: 'At the station.',
+                grammar: [],
+              },
+            ],
+          }
+          fake.chat(JSON.stringify(good))
+          const writer = yield* Writer
+          const out = yield* writer.annotate(gemini, ['駅で'], 'N5')
+          expect(out).toHaveLength(1)
+          expect(fake.requests).toHaveLength(1)
+          expect(JSON.parse(fake.requests[0]?.body ?? '{}').messages[0].content).toContain(
+            '0: 駅で',
+          )
+          const changed = {
+            sentences: [
+              {
+                ...good.sentences[0],
+                words: [{ segs: [{ text: '駅', reading: 'えき' }], gloss: '', level: 'N5' }],
+              },
+            ],
+          }
+          fake.chat(JSON.stringify(changed))
+          fake.chat(JSON.stringify(good))
+          yield* writer.annotate({ ...gemini, model: 'm2' }, ['駅で'], 'N5')
+          const retry = JSON.parse(fake.requests[2]?.body ?? '{}')
+          expect(retry.messages[1]?.content ?? '').toContain('Keep every character')
+        }),
+      )
+    },
+  )
+})
