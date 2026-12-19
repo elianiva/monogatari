@@ -79,7 +79,8 @@ export type TableInput = typeof TableInput.Type
 
 export const TableOutput = Schema.Struct({
   state: TableState,
-  jobs: Schema.Array(Job),
+  /** Work to run. Report each result with `JobDone` or `JobFailed` and this `id`. */
+  jobs: Schema.Array(Schema.Struct({ id: Schema.String, job: Job })),
   /** When the host must call again with a `Wake` event, or null when nothing is due. */
   wakeAt: Schema.NullOr(Schema.Finite),
   /** Messages for one viewer, such as a refused join. */
@@ -192,7 +193,7 @@ const rngFor = (seed: string): (() => number) => {
 class Ctx {
   readonly state: MutableState
   readonly now: number
-  readonly jobs: Array<Job> = []
+  readonly jobs: Array<{ id: string; job: Job }> = []
   readonly notices: Array<Notice> = []
   private rand: () => number
   private readonly seed: string
@@ -267,7 +268,7 @@ class Ctx {
     if (extra.from !== undefined) pending.from = extra.from
     if (extra.count !== undefined) pending.count = extra.count
     this.state.pending.push(pending)
-    this.jobs.push(job)
+    this.jobs.push({ id, job })
     return id
   }
 

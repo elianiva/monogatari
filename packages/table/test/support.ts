@@ -31,7 +31,7 @@ export const newTable = (start = 1_000_000) => {
     now = at
     const out = stepTable(state, event, { now, seed })
     state = out.state
-    for (const job of out.jobs) started.push(job)
+    for (const { job } of out.jobs) started.push(job)
     notices.push(...out.notices)
     return out
   }

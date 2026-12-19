@@ -49,6 +49,35 @@ describe('story game', () => {
     expect(t.pending('story.plan')).toHaveLength(1)
   })
 
+  test('line jobs answered out of order fill the turns their ids name', () => {
+    const t = newTable()
+    t.connect(A)
+    t.connect(B)
+    t.act(A, { _tag: 'story.join' })
+    t.act(B, { _tag: 'story.join' })
+    t.act(A, { _tag: 'story.ready' })
+    const out = t.act(B, { _tag: 'story.ready' })
+    const plan = out.jobs.find(({ job }) => job._tag === 'story.plan')
+    const after = t.done(
+      must(plan).id,
+      'story.plan',
+      makePlan([
+        { index: 0, name: 'Budi', level: 'N5', pos: 'lower' },
+        { index: 1, name: 'Sari', level: 'N5', pos: 'lower' },
+      ]),
+    )
+    const lines = after.jobs.flatMap(({ id, job }) =>
+      job._tag === 'story.line' ? [{ id, line: job.line.index }] : [],
+    )
+    expect(lines.length).toBeGreaterThan(1)
+    for (const { id, line } of lines.toReversed()) {
+      t.done(id, 'story.line', { ...makeLine(), english: `line ${line}` })
+    }
+    for (const { line } of lines) {
+      expect(must(t.state.story.turns[line]).data?.english).toBe(`line ${line}`)
+    }
+  })
+
   test('the turn goes in rotation through reorder, reading, quiz and result', () => {
     const t = playing()
     expect(t.state.story.phase).toBe('playing')
