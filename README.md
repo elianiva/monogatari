@@ -63,7 +63,7 @@ Each reader picks their own help with the buttons above the text: furigana on al
 
 ## Speak
 
-Speak is for one student alone, outside the Room. Open **Speak** from the main menu, pick a drill and a level, and press **Start**. The AI writes a new prompt for that level. Press **Start** to record and **Done** to stop early. The recording also stops when the time runs out.
+Speak is for one student alone, outside the Room. Open **Speak** from the main menu, pick a drill and a level, and press **Start**. The AI writes a new prompt for that level. Press **Start** to record and **Done** to stop early. The recording also stops when the time runs out. The page keeps each answer and sends them all together after the last one, so the next prompt shows at once.
 
 | Drill | What you do | Time |
 |---|---|---|

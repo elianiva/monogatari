@@ -12,6 +12,9 @@ import (
 // maxClipBytes caps a reading: about 2 minutes of 16 kHz 16-bit mono.
 const maxClipBytes = 4 << 20
 
+// maxDrillBytes caps all the answers of one speaking drill, sent together.
+const maxDrillBytes = 8 * maxClipBytes
+
 // Who is the signed-in person behind a request. Token identifies their seat,
 // Name is the name they join with, and Level is their level step (0 to 14).
 type Who struct {

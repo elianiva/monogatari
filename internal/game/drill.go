@@ -123,9 +123,6 @@ func (d *drill) item(i int) DrillItem {
 	return d.Items[min(i, len(d.Items)-1)]
 }
 
-// Cur is the clip the student records next.
-func (d *drill) Cur() int { return len(d.Clips) }
-
 // Drills holds every student's drill, in memory.
 type Drills struct {
 	mu     sync.Mutex
@@ -267,20 +264,27 @@ func wavSecs(wav []byte) float64 {
 	return float64(len(wav)-44) / float64(rate)
 }
 
-// Clip stores the answer to clip i. After the last clip, grading starts.
-func (g *Drills) Clip(token string, i int, wav []byte) {
+// Submit stores every answer of the drill, in order, and starts grading. The browser
+// records all of them first, so no upload waits between prompts. It reports false when
+// the drill is not waiting for answers or the clips do not match its rounds.
+func (g *Drills) Submit(token string, wavs [][]byte) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	d := g.ds[token]
-	if d == nil || d.Phase != "ready" || i != d.Cur() || len(wav) <= 44 {
-		return
+	if d == nil || d.Phase != "ready" || len(wavs) != len(d.Secs) {
+		return false
 	}
-	d.Clips = append(d.Clips, wav)
-	d.Spoke = append(d.Spoke, min(wavSecs(wav), float64(d.Secs[i])))
-	if d.Cur() == len(d.Secs) {
-		g.gradeLocked(token, d)
+	spoke := make([]float64, len(wavs))
+	for i, wav := range wavs {
+		if len(wav) <= 44 {
+			return false
+		}
+		spoke[i] = min(wavSecs(wav), float64(d.Secs[i]))
 	}
+	d.Clips, d.Spoke = wavs, spoke
+	g.gradeLocked(token, d)
 	g.notify(token)
+	return true
 }
 
 func (g *Drills) gradeLocked(token string, d *drill) {
@@ -578,19 +582,42 @@ func (g *Drills) Mount(mux *http.ServeMux, who func(*http.Request) (Who, bool)) 
 		w.Header().Set("Cache-Control", "private, no-store")
 		_, _ = w.Write(wav) // the client went away
 	})
-	// clip takes the recording as a raw WAV body, not Datastar signals.
-	mux.HandleFunc("POST /speak/clip", func(w http.ResponseWriter, req *http.Request) {
+	// clips takes every answer at once as WAV files in a multipart form, not Datastar signals.
+	mux.HandleFunc("POST /speak/clips", func(w http.ResponseWriter, req *http.Request) {
 		u, ok := who(req)
 		if !ok {
 			http.Error(w, "sign in", http.StatusUnauthorized)
 			return
 		}
-		wav, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxClipBytes))
-		if err != nil {
-			http.Error(w, "the recording is too long", http.StatusRequestEntityTooLarge)
+		req.Body = http.MaxBytesReader(w, req.Body, maxDrillBytes)
+		if err := req.ParseMultipartForm(maxDrillBytes); err != nil {
+			http.Error(w, "the recordings are too long", http.StatusRequestEntityTooLarge)
 			return
 		}
-		g.Clip(u.Token, qint(req, "i"), wav) //nolint:contextcheck // grading outlives the request
+		defer func() { _ = req.MultipartForm.RemoveAll() }()
+		var wavs [][]byte
+		for _, fh := range req.MultipartForm.File["clip"] {
+			if fh.Size > maxClipBytes {
+				http.Error(w, "a recording is too long", http.StatusRequestEntityTooLarge)
+				return
+			}
+			f, err := fh.Open()
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			wav, err := io.ReadAll(f)
+			_ = f.Close()
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			wavs = append(wavs, wav)
+		}
+		if !g.Submit(u.Token, wavs) { //nolint:contextcheck // grading outlives the request
+			http.Error(w, "the drill is not waiting for these answers", http.StatusConflict)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 }

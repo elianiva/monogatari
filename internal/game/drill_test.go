@@ -53,13 +53,15 @@ func TestPressureSetGradesAfterThirdRound(t *testing.T) {
 	if len(d.Secs) != 3 || d.Secs[0] <= d.Secs[2] {
 		t.Fatalf("rounds = %v, want three shrinking rounds", d.Secs)
 	}
-	g.Clip("u1", 1, clip) // out of order: ignored
-	g.Clip("u1", 0, clip)
-	g.Clip("u1", 1, clip)
-	if d.Phase != "ready" {
-		t.Fatalf("graded after %d of 3 rounds", d.Cur())
+	if g.Submit("u1", [][]byte{clip, clip}) || d.Phase != "ready" {
+		t.Fatal("2 of 3 rounds must be refused")
 	}
-	g.Clip("u1", 2, clip)
+	if g.Submit("u1", [][]byte{clip, make([]byte, 44), clip}) || d.Phase != "ready" {
+		t.Fatal("an empty recording must be refused")
+	}
+	if !g.Submit("u1", [][]byte{clip, clip, clip}) {
+		t.Fatal("3 rounds refused")
+	}
 	d = waitPhase(t, g, "result")
 	if d.Grade != nil || d.Err == "" {
 		t.Fatalf("a failed grade must show an error, got %+v", d.Grade)
@@ -75,8 +77,8 @@ func TestPressureSetGradesAfterThirdRound(t *testing.T) {
 	}
 
 	g.Retry("u1")
-	if d.Phase != "ready" || d.Cur() != 0 || d.Prev != 40 || d.Items[0].Prompt != "話題" {
-		t.Fatalf("retry: phase %s, clip %d, prev %d", d.Phase, d.Cur(), d.Prev)
+	if d.Phase != "ready" || len(d.Clips) != 0 || d.Prev != 40 || d.Items[0].Prompt != "話題" {
+		t.Fatalf("retry: phase %s, %d clips, prev %d", d.Phase, len(d.Clips), d.Prev)
 	}
 }
 
@@ -99,7 +101,7 @@ func TestDrillNeedsKeyAndIgnoresStaleGrade(t *testing.T) {
 	if d.Secs[0] != 30 {
 		t.Fatalf("talk length = %d, want 30", d.Secs[0])
 	}
-	g.Clip("u1", 0, make([]byte, 100))
+	g.Submit("u1", [][]byte{make([]byte, 100)})
 	g.Setup("u1") // the student quits while grading runs
 	close(block)
 	time.Sleep(20 * time.Millisecond)

@@ -1,13 +1,15 @@
-// mgDrill runs one timed drill answer, after Sensei reads the passage in a
-// reproduction drill: it records until the time runs out or
-// the student presses Done, then sends the clip. The clock (#dclock) carries
-// data-ignore-morph, so server patches leave its countdown alone.
-let timer, finish;
+// mgDrill runs a speaking drill in the browser. Each answer records until the
+// time runs out or the student presses Done, and is kept here. The page then
+// shows the next prompt at once, and send uploads every answer together after
+// the last one. Each clock (#dclock-N) carries data-ignore-morph, so server
+// patches leave its countdown alone.
+let timer, finish, clips = [];
 
 window.mgDrill = {
-  async run(secs, url) {
+  async run(secs, i) {
+    if (i === 0) clips = [];
     await window.mgRec.start();
-    const clock = document.getElementById("dclock");
+    const clock = document.getElementById(`dclock-${i}`);
     const end = performance.now() + secs * 1000;
     await new Promise((res) => {
       finish = res;
@@ -22,7 +24,15 @@ window.mgDrill = {
     });
     clearInterval(timer);
     finish = null;
-    await window.mgRec.send(url);
+    clips[i] = await window.mgRec.wav();
+  },
+  // send uploads every answer, in order, and the server starts grading.
+  async send(url) {
+    const form = new FormData();
+    clips.forEach((c) => form.append("clip", new Blob([c], { type: "audio/wav" })));
+    const res = await fetch(url, { method: "POST", body: form });
+    if (!res.ok) throw new Error(`${url}: ${res.status}`);
+    clips = [];
   },
   // listen plays a passage once. It starts the audio inside the tap, because
   // iOS allows playback only there, then asks for the microphone, so the
@@ -46,6 +56,7 @@ window.mgDrill = {
   cancel() {
     clearInterval(timer);
     finish = null;
+    clips = [];
     window.mgRec.stop();
   },
 };

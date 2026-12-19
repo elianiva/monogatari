@@ -31,6 +31,11 @@ window.mgRec = {
   },
   stop: release,
   async send(url = "/story/hear") {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "audio/wav" }, body: await this.wav() });
+    if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  },
+  // wav stops the recording and returns it as WAV, without sending it.
+  async wav() {
     release();
     await stopped;
     const ctx = new AudioContext();
@@ -42,7 +47,6 @@ window.mgRec = {
     src.connect(off.destination);
     src.start();
     const pcm = (await off.startRendering()).getChannelData(0);
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav(pcm, 16000) });
-    if (!res.ok) throw new Error(`${url}: ${res.status}`);
+    return wav(pcm, 16000);
   },
 };

@@ -59,46 +59,54 @@ templ DrillSetup(d *drill) {
 	</div>
 }
 
-// DrillTake is one timed answer. The prompt of a card drill shows only once the
-// timer runs, so the student cannot plan the answer.
+// DrillTake runs every timed answer of a drill in the browser, which keeps the
+// recordings and sends them together after the last one. The prompt of a card
+// drill shows only while its timer runs, so the student cannot plan the answer.
 templ DrillTake(d *drill) {
-	{{ i := d.Cur() }}
-	{{ it := d.item(i) }}
 	{{ k, _ := drillKind(d.Kind) }}
 	{{ hide := d.Kind == "quick" || d.Kind == "register" }}
-	<div class="progress"><div class="bar" style={ widthStyle(i * 100 / max(len(d.Secs), 1)) }></div></div>
-	<div class="card pop dtake" id={ fmt.Sprintf("take-%d-%d", d.gen, i) } data-init="$_d = ''">
+	{{ n := len(d.Secs) }}
+	{{ send := "$_d = 'send'; window.mgDrill.send('/speak/clips').catch(() => { $_d = 'senderr' })" }}
+	<div class="progress"><div class="bar" style={ widthStyle(0) } data-style:width={ fmt.Sprintf("$_i * 100 / %d + '%%'", max(n, 1)) }></div></div>
+	<div class="card pop dtake" id={ fmt.Sprintf("take-%d", d.gen) } data-init="$_d = ''; $_i = 0">
 		<div class="dhead">
 			<span class="muted">{ k.Name } · { lvLabel(d.Level) }</span>
-			if len(d.Secs) > 1 {
-				<span class="muted">{ roundLabel(d.Kind) } { strconv.Itoa(i + 1) } of { strconv.Itoa(len(d.Secs)) }</span>
+			if n > 1 {
+				<span class="muted" data-text={ fmt.Sprintf("'%s ' + ($_i + 1) + ' of %d'", roundLabel(d.Kind), n) }>{ roundLabel(d.Kind) } 1 of { strconv.Itoa(n) }</span>
 			}
 		</div>
 		if d.Kind == "repro" {
 			<div class="say" style="display:none" data-show="$_d === 'play'">🎧 Listen</div>
 			<div class="say rec-on" style="display:none" data-show="$_d === 'on'">🎤 Say it from memory</div>
-		} else {
-		<div class="dprompt" style={ hiddenUnless(!hide) } data-show={ cond(hide, "$_d !== ''", "true") }>
-			<p class="dp" lang={ cond(d.Kind == "quick", "en", "ja") }>{ it.Prompt }</p>
-			if it.Reading != "" && it.Reading != it.Prompt {
-				<p class="dread" lang="ja">{ it.Reading }</p>
-			}
-			if it.Hint != "" && d.Kind != "quick" {
-				<p class="dhint">{ it.Hint }</p>
-			}
-		</div>
 		}
-		<div class="dclock" id="dclock" data-ignore-morph style={ templ.SafeCSS("--p:1") } data-class:on="$_d === 'on'">
-			<b>{ strconv.Itoa(d.Secs[i]) }</b>
-		</div>
-		if d.Kind == "repro" {
-			<button class="btn green" data-show="$_d === '' || $_d === 'err'" data-on:click={ fmt.Sprintf("$_d = 'play'; window.mgDrill.listen('/speak/audio?i=%d&g=%d').then(() => { $_d = 'on'; return window.mgDrill.run(%d, '/speak/clip?i=%d') }).then(() => { $_d = 'send' }).catch(() => { $_d = 'err' })", i, d.gen, d.Secs[i], i) }>Listen</button>
-		} else {
-			<button class="btn green" data-show="$_d === '' || $_d === 'err'" data-on:click={ fmt.Sprintf("$_d = 'on'; window.mgDrill.run(%d, '/speak/clip?i=%d').then(() => { $_d = 'send' }).catch(() => { $_d = 'err' })", d.Secs[i], i) }>Start</button>
+		for i := range n {
+			{{ it := d.item(i) }}
+			{{ after := cond(i == n-1, send, fmt.Sprintf("$_i = %d; $_d = ''", i+1)) }}
+			if d.Kind != "repro" {
+				<div class="dprompt" style={ hiddenUnless(i == 0 && !hide) } data-show={ fmt.Sprintf("$_i === %d && %s", i, cond(hide, "$_d === 'on'", "$_d !== 'send' && $_d !== 'senderr'")) }>
+					<p class="dp" lang={ cond(d.Kind == "quick", "en", "ja") }>{ it.Prompt }</p>
+					if it.Reading != "" && it.Reading != it.Prompt {
+						<p class="dread" lang="ja">{ it.Reading }</p>
+					}
+					if it.Hint != "" && d.Kind != "quick" {
+						<p class="dhint">{ it.Hint }</p>
+					}
+				</div>
+			}
+			<div class="dclock" id={ fmt.Sprintf("dclock-%d", i) } data-ignore-morph style={ templ.SafeCSS("--p:1;" + string(hiddenUnless(i == 0))) } data-show={ fmt.Sprintf("$_i === %d && $_d !== 'send' && $_d !== 'senderr'", i) } data-class:on="$_d === 'on'">
+				<b>{ strconv.Itoa(d.Secs[i]) }</b>
+			</div>
+			if d.Kind == "repro" {
+				<button class="btn green" style={ hiddenUnless(i == 0) } data-show={ fmt.Sprintf("$_i === %d && ($_d === '' || $_d === 'err')", i) } data-on:click={ fmt.Sprintf("$_d = 'play'; window.mgDrill.listen('/speak/audio?i=%d&g=%d').then(() => { $_d = 'on'; return window.mgDrill.run(%d, %d) }).then(() => { %s }, () => { $_d = 'err' })", i, d.gen, d.Secs[i], i, after) }>Listen</button>
+			} else {
+				<button class="btn green" style={ hiddenUnless(i == 0) } data-show={ fmt.Sprintf("$_i === %d && ($_d === '' || $_d === 'err')", i) } data-on:click={ fmt.Sprintf("$_d = 'on'; window.mgDrill.run(%d, %d).then(() => { %s }, () => { $_d = 'err' })", d.Secs[i], i, after) }>Start</button>
+			}
 		}
 		<button class="btn red" style="display:none" data-show="$_d === 'on'" data-on:click="window.mgDrill.done()">Done</button>
 		<p class="muted center" style="display:none" data-show="$_d === 'send'">Sending<span class="dots"></span></p>
-		<p class="err center" role="alert" style="display:none" data-show="$_d === 'err'">Could not record or send. Check the microphone and try again.</p>
+		<button class="btn green" style="display:none" data-show="$_d === 'senderr'" data-on:click={ send }>Send again</button>
+		<p class="err center" role="alert" style="display:none" data-show="$_d === 'err'">Could not record. Check the microphone and try again.</p>
+		<p class="err center" role="alert" style="display:none" data-show="$_d === 'senderr'">Could not send your answers.</p>
 	</div>
 	<button class="link" data-on:click="window.mgDrill.cancel(); @post('/speak/setup')">Quit</button>
 }
