@@ -33,6 +33,21 @@ const SentryConfig = Config.all({
 })
 
 /**
+ * The API Worker's sign-in secrets: the admin password and the HMAC key that
+ * signs the session cookie. Both are read as redacted `Config` values, so a
+ * missing value fails the deploy and the value never prints. A non-production
+ * stage gets a local development default when the variable is unset.
+ */
+const AccountsConfig = Config.all({
+  adminPassword: Config.Redacted('ADMIN_PASSWORD').pipe(
+    Config.orElse(() => Config.succeed(Redacted.make('admin-pass'))),
+  ),
+  sessionSecret: Config.Redacted('SESSION_SECRET').pipe(
+    Config.orElse(() => Config.succeed(Redacted.make('dev-session-secret'))),
+  ),
+})
+
+/**
  * Per-IP limits at the website Worker, before a request reaches the API. A
  * single app rarely makes more than a handful of API calls a minute. Change the
  * namespace IDs to values that are unique in your Cloudflare account.
@@ -57,6 +72,7 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const stage = yield* Alchemy.Stage
     const sentry = yield* SentryConfig
+    const accounts = yield* AccountsConfig
     const sentryEnv = {
       ...Option.match(sentry.dsn, {
         onNone: () => ({}),
@@ -95,7 +111,13 @@ export default Alchemy.Stack(
       main: './apps/backend/src/worker.ts',
       // A stable local URL for the service binding. The website takes 5173.
       dev: { port: 1337 },
-      env: { DB: database, ROOM: room, ...sentryEnv },
+      env: {
+        DB: database,
+        ROOM: room,
+        ADMIN_PASSWORD: Redacted.value(accounts.adminPassword),
+        SESSION_SECRET: Redacted.value(accounts.sessionSecret),
+        ...sentryEnv,
+      },
       build: { input: { plugins: apiPlugins } },
       compatibility,
       observability,

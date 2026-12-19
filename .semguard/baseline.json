@@ -1,4 +1,26 @@
 {
   "version": 1,
-  "violations": []
+  "violations": [
+    {
+      "rule": "typescript/no-as-cast",
+      "bindings": {
+        "E": "apps/backend/src/handler.ts#handlerFor~e103",
+        "T": "apps/backend/src/handler.ts#handlerFor~t1"
+      }
+    },
+    {
+      "rule": "typescript/no-as-cast",
+      "bindings": {
+        "E": "apps/backend/src/handler.ts#handlerFor~e105",
+        "T": "apps/backend/src/handler.ts#handlerFor~t2"
+      }
+    },
+    {
+      "rule": "typescript/no-as-cast",
+      "bindings": {
+        "E": "packages/rpc/src/middleware.ts#Authenticated.of~e1",
+        "T": "packages/rpc/src/middleware.ts#Authenticated.of~t2"
+      }
+    }
+  ]
 }

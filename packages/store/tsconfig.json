@@ -1,13 +1,20 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "types": ["node"],
     "plugins": [
       {
         "name": "@effect/language-service",
         "overrides": [
           {
             "include": ["test/**/*.test.ts"],
-            "options": { "allowedUnstableApis": ["@effect/vitest"] }
+            "options": {
+              "allowedUnstableApis": ["@effect/vitest"],
+              "diagnosticSeverity": {
+                "nodeBuiltinImport": "off",
+                "strictEffectProvide": "off"
+              }
+            }
           }
         ]
       }

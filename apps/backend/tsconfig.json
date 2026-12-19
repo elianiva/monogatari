@@ -11,7 +11,8 @@
             "options": {
               "allowedUnstableApis": ["@effect/vitest"],
               "diagnosticSeverity": {
-                "strictEffectProvide": "off"
+                "strictEffectProvide": "off",
+                "nodeBuiltinImport": "off"
               }
             }
           },

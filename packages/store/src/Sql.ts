@@ -6,9 +6,12 @@ export type SqlValue = string | number | null
 export type SqlStatement = Readonly<{ sql: string; params: ReadonlyArray<SqlValue> }>
 
 /** D1 did not answer, or refused a statement. */
-export class StoreError extends Schema.TaggedError<StoreError>()('StoreError', {
-  message: Schema.String,
-}) {}
+export class StoreError extends Schema.TaggedError<StoreError, { readonly brand: unique symbol }>()(
+  'StoreError',
+  {
+    message: Schema.String,
+  },
+) {}
 
 /**
  * The part of D1 the store queries use. The API Worker implements it over its
