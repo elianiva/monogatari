@@ -6,6 +6,7 @@ import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as Option from 'effect/Option'
 import * as Redacted from 'effect/Redacted'
+import { Database } from '@monogatari/room-server/Database'
 import RoomWorker from '@monogatari/room-server/RoomWorker'
 import { API_PREFIX } from '@monogatari/rpc'
 import { compatibility, observability } from './workers.ts'
@@ -86,9 +87,9 @@ export default Alchemy.Stack(
 
     // Students, settings, and notes. Destroying the prod stack keeps them; other
     // stages delete theirs.
-    const database = yield* Cloudflare.D1.Database('Database', {
-      migrations: './packages/store/migrations',
-    }).pipe(Alchemy.RemovalPolicy.retain(stage === 'prod'))
+    // The Room Worker binds the same database, so it is declared in apps/room;
+    // this first declaration sets its removal policy.
+    const database = yield* Database.pipe(Alchemy.RemovalPolicy.retain(stage === 'prod'))
     const room = yield* RoomWorker
 
     const ApiWorker = Cloudflare.Worker('Api', {
