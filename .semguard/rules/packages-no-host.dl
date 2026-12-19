@@ -1,0 +1,9 @@
+% A shared package under `packages/` imports an app, Alchemy, or a Cloudflare module. The rules, the store queries, and the AI clients run in tests on Node and in more than one Worker, so a host import ties them to one runtime. Fix: define a service in the package, implement it in the app under `apps/` that hosts it, and provide it in that app's layer.
+host_import(T) :- ref(_, T, _, _, _), startsWith(T, "apps/").
+host_import(T) :- ref(_, T, _, _, _), startsWith(T, "@alchemy.run/").
+host_import(T) :- ref(_, T, _, _, _), startsWith(T, "alchemy").
+host_import(T) :- ref(_, T, _, _, _), startsWith(T, "cloudflare:").
+host_import(T) :- ref(_, T, _, _, _), startsWith(T, "@sentry/").
+ref(_, Target, _, File, Line),
+matchesRegex(File, "^packages/[^/]+/src/"),
+host_import(Target)

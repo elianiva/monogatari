@@ -1,0 +1,17 @@
+{
+  "name": "@monogatari/backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@monogatari/ai": "workspace:*",
+    "@monogatari/rpc": "workspace:*",
+    "@monogatari/store": "workspace:*",
+    "@sentry/cloudflare": "11.27.0",
+    "@sentry/effect": "11.27.0",
+    "effect": "4.2.1"
+  }
+}

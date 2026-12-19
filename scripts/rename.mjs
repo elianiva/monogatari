@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+
+import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const skipDirectories = new Set([
+  '.alchemy',
+  '.amp',
+  '.git',
+  '.turbo',
+  '.wrangler',
+  'coverage',
+  'dist',
+  'node_modules',
+])
+const textExtensions = new Set([
+  '.dl',
+  '.css',
+  '.html',
+  '.js',
+  '.json',
+  '.md',
+  '.mjs',
+  '.svg',
+  '.ts',
+  '.tsx',
+  '.txt',
+  '.yaml',
+  '.yml',
+])
+const skippedFiles = new Set(['pnpm-lock.yaml', 'scripts/rename.mjs'])
+
+const args = process.argv.slice(2)
+const name = args.find((argument) => !argument.startsWith('-'))
+const dryRun = args.includes('--dry-run')
+
+if (name === undefined) {
+  console.error('Usage: node scripts/rename.mjs <project-name> [--dry-run]')
+  process.exit(1)
+}
+
+if (!/^[a-z][a-z0-9-]*$/.test(name)) {
+  console.error('Use kebab-case: lowercase letters, numbers, and hyphens, starting with a letter.')
+  process.exit(1)
+}
+
+const title = name
+  .split('-')
+  .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+  .join(' ')
+
+const replacements = [
+  ['@template/', `@${name}/`],
+  ['@template\\/', `@${name}\\/`],
+  ['effect-ui-cloudflare-template', name],
+  ['effect-ui-template', name],
+  ['template/web/ApiRpc', `${name}/web/ApiRpc`],
+  ['template/backend/', `${name}/backend/`],
+  ['template/web/', `${name}/web/`],
+  ['Effect UI Template', title],
+  ['Effect UI template', title],
+  ['//template.test', `//${name}.test`],
+  ['# ace-template', `# ${title}`],
+]
+
+const files = async (directory) => {
+  const entries = await readdir(directory, { withFileTypes: true })
+  const nested = await Promise.all(
+    entries.map(async (entry) => {
+      const path = join(directory, entry.name)
+      if (entry.isDirectory()) {
+        return skipDirectories.has(entry.name) ? [] : files(path)
+      }
+      return [path]
+    }),
+  )
+  return nested.flat()
+}
+
+const sources = await files(root)
+
+const renamed = await Promise.all(
+  sources.map(async (source) => {
+    const path = relative(root, source)
+    if (skippedFiles.has(path)) return undefined
+    if (!textExtensions.has(path.slice(path.lastIndexOf('.')))) return undefined
+
+    const before = await readFile(source, 'utf8')
+    let after = before
+    for (const [from, to] of replacements) after = after.replaceAll(from, to)
+    if (after === before) return undefined
+
+    if (!dryRun) await writeFile(source, after)
+    return path
+  }),
+)
+const changed = renamed.filter((path) => path !== undefined)
+
+if (changed.length === 0) {
+  console.log(`No template names found.`)
+  process.exit(0)
+}
+
+console.log(`${dryRun ? 'Would rename' : 'Renamed'} ${changed.length} files for ${title}:`)
+for (const path of changed) console.log(`  ${path}`)
+
+if (!dryRun) {
+  console.log('\nRun `pnpm install` to refresh the lockfile and workspace links.')
+}

@@ -1,0 +1,3 @@
+% The web app imports a stylesheet other than `styles.css`. Styles go through Panda's `css()`, so a second stylesheet escapes the tokens and the layers. Fix: add the style to `css({ ... })` with tokens from `panda.config.ts`.
+ts:import(File, _, Target, _, Line),
+startsWith(File, "apps/web/src/"), endsWith(Target, ".css"), notEndsWith(Target, "styles.css")

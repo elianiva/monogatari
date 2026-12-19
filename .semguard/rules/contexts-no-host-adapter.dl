@@ -1,0 +1,26 @@
+% A backend context imports Alchemy, Cloudflare, Sentry, a Domain model, or a `platform` module, or names a Cloudflare type. A context stays platform-agnostic so a test can run it with a fake store. Fix: depend on a store interface the context defines, implement it in `apps/backend/src/platform`, compose it in `handler.ts`, and trace with `Effect.fn("Owner.operation")`.
+% `@cloudflare/workers-types` is ambient here, so a type such as `D1Database` needs no import to leak.
+host_target(T) :- ref(_, T, _, _, _), startsWith(T, "alchemy").
+host_target(T) :- ref(_, T, _, _, _), startsWith(T, "@alchemy.run/").
+host_target(T) :- ref(_, T, _, _, _), startsWith(T, "cloudflare:").
+host_target(T) :- ref(_, T, _, _, _), startsWith(T, "@cloudflare/").
+host_target(T) :- ref(_, T, _, _, _), startsWith(T, "@sentry/").
+host_target(T) :- ref(_, T, _, _, _), startsWith(T, "wrangler").
+host_target(T) :- ref(_, T, _, _, _), startsWith(T, "apps/backend/src/platform/").
+host_target(T) :- ref(_, T, _, _, _), contains(T, "/platform/").
+host_target(T) :- ref(_, T, _, _, _), startsWith(T, "packages/"), notStartsWith(T, "packages/rpc/").
+host_type("D1Database").
+host_type("R2Bucket").
+host_type("KVNamespace").
+host_type("DurableObjectState").
+host_type("DurableObjectStorage").
+host_type("DurableObjectNamespace").
+host_type("ExecutionContext").
+host_type("Fetcher").
+host_type("SqlStorage").
+host_type("AnalyticsEngineDataset").
+host_type("Ai").
+host_target(T) :- host_type(T).
+ref(_, To, _, File, Line),
+startsWith(File, "apps/backend/src/contexts/"),
+host_target(To)

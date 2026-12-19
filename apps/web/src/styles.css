@@ -1,0 +1,2 @@
+/* Panda's Vite plugin fills the file that declares its layers. Write styles with `css()` from `#styled-system/css`. */
+@layer reset, base, tokens, recipes, utilities;

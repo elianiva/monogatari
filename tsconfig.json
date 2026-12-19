@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "node"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["test/**/*.test.ts"],
+            "options": {
+              "allowedUnstableApis": ["effect/rpc", "effect/http", "@effect/vitest"],
+              "diagnosticSeverity": {
+                "strictEffectProvide": "off"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "include": ["alchemy.run.ts", "workers.ts", "test/**/*.ts"]
+}

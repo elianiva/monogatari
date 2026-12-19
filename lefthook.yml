@@ -1,0 +1,13 @@
+pre-commit:
+  commands:
+    check:
+      run: pnpm check
+    guard:
+      run: pnpm guard
+
+pre-push:
+  commands:
+    typecheck:
+      run: pnpm typecheck
+    test:
+      run: pnpm test

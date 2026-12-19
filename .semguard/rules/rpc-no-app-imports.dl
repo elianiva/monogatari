@@ -1,0 +1,8 @@
+% The wire contract imports an app or a Domain model. Both apps share `packages/rpc`, so an app import creates a cycle and leaks app code into the other app. A model's `Domain.Api` is its own contract, so the browser contract stays independent of it. Fix: move the shared piece into `packages/rpc`, or keep the dependency in the app.
+app_target(T) :- ref(_, T, _, _, _), startsWith(T, "apps/").
+app_target(T) :- ref(_, T, _, _, _), startsWith(T, "@monogatari/web").
+app_target(T) :- ref(_, T, _, _, _), startsWith(T, "@monogatari/backend").
+app_target(T) :- ref(_, T, _, _, _), startsWith(T, "packages/"), notStartsWith(T, "packages/rpc/").
+ref(_, Target, _, File, Line),
+startsWith(File, "packages/rpc/src/"),
+app_target(Target)

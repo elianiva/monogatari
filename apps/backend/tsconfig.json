@@ -1,0 +1,49 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "node"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": ["src/**/*.test.ts"],
+            "options": {
+              "allowedUnstableApis": ["@effect/vitest"],
+              "diagnosticSeverity": {
+                "strictEffectProvide": "off"
+              }
+            }
+          },
+          {
+            "include": ["src/handler.ts", "src/worker.ts", "src/worker.test.ts"],
+            "options": {
+              "allowedUnstableApis": [
+                "effect/rpc",
+                "effect/http",
+                "effect/ErrorReporter",
+                "@effect/vitest"
+              ]
+            }
+          },
+          {
+            "include": ["src/platform/**/*.ts"],
+            "options": {
+              "allowedUnstableApis": ["effect/http", "effect/ErrorReporter"]
+            }
+          },
+          {
+            "include": ["src/platform/**/*.test.ts"],
+            "options": {
+              "allowedUnstableApis": ["effect/http", "effect/ErrorReporter", "@effect/vitest"],
+              "diagnosticSeverity": {
+                "strictEffectProvide": "off"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "include": ["src/**/*.ts"]
+}

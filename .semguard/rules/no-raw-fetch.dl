@@ -1,0 +1,4 @@
+% A context or component calls global `fetch`. A raw call skips the typed contract, tracing, and the test seam. Fix: use the RPC client (`ApiRpc`) in the browser, or a store interface the context defines on the server; only the website Worker entry may proxy with `fetch`.
+ref(_, "fetch", "call", File, Line),
+matchesRegex(File, "^(apps/backend/src/contexts|apps/web/src/app)/"),
+notMatchesRegex(File, "[.]test[.]ts$")

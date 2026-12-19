@@ -1,0 +1,29 @@
+{
+  "name": "@monogatari/web",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#styled-system/*": "./styled-system/*/index.js"
+  },
+  "scripts": {
+    "codegen": "panda codegen",
+    "build": "vite build",
+    "typecheck": "effect-tsgo tsrs --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@monogatari/rpc": "workspace:*",
+    "@sentry/browser": "11.27.0",
+    "@sentry/cloudflare": "11.27.0",
+    "@sentry/effect": "11.27.0",
+    "effect": "4.2.1",
+    "vite": "8.4.3"
+  },
+  "devDependencies": {
+    "@pandacss/dev": "2.7.0",
+    "@pandacss/preset-base": "2.7.0",
+    "@pandacss/preset-panda": "2.7.0",
+    "@pandacss/vite": "2.7.0",
+    "@sentry/vite-plugin": "11.27.0"
+  }
+}

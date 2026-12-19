@@ -1,0 +1,7 @@
+% A component under `src/app` imports `effect/rpc` or `effect/http`. Remote data belongs in an Effect UI Query, which caches and revalidates it. Fix: define the call in `src/platform` (see `rpc.ts`), expose it as a Query service, and read it from the component.
+client_module(T) :- ref(_, T, _, _, _), startsWith(T, "effect/rpc").
+client_module(T) :- ref(_, T, _, _, _), startsWith(T, "effect/http").
+ref(_, Target, _, File, Line),
+startsWith(File, "apps/web/src/app/"),
+notMatchesRegex(File, "[.]test[.]ts$"),
+client_module(Target)

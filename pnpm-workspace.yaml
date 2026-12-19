@@ -1,0 +1,26 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  '@parcel/watcher': false
+  lefthook: true
+  workerd: true
+overrides:
+  effect: 4.2.1
+  workerd: 1.20261214.1
+minimumReleaseAgeExclude:
+  - '@cloudflare/workerd-darwin-64@1.20261214.1'
+  - '@cloudflare/workerd-darwin-arm64@1.20261214.1'
+  - '@cloudflare/workerd-linux-64@1.20261214.1'
+  - '@cloudflare/workerd-linux-arm64@1.20261214.1'
+  - '@cloudflare/workerd-windows-64@1.20261214.1'
+  - '@tsrs/darwin-arm64@7.1.0-rc.5'
+  - '@tsrs/darwin-x64@7.1.0-rc.5'
+  - '@tsrs/linux-arm64-gnu@7.1.0-rc.5'
+  - '@tsrs/linux-arm64-musl@7.1.0-rc.5'
+  - '@tsrs/linux-x64-gnu@7.1.0-rc.5'
+  - '@tsrs/linux-x64-musl@7.1.0-rc.5'
+  - '@tsrs/win32-arm64@7.1.0-rc.5'
+  - '@tsrs/win32-x64@7.1.0-rc.5'
+  - tsrs@7.1.0-rc.5
+  - workerd@1.20261214.1

@@ -1,0 +1,48 @@
+{
+  "name": "monogatari",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "prepare": "pnpm --filter @monogatari/web codegen && lefthook install",
+    "dev": "alchemy dev",
+    "build": "turbo run build",
+    "check": "vp check",
+    "guard": "semguard check && node scripts/check-policy.ts",
+    "fmt": "vp fmt",
+    "fmt:check": "vp fmt --check",
+    "lint": "vp lint",
+    "typecheck": "effect-tsgo tsrs --noEmit -p tsconfig.json && turbo run typecheck",
+    "test": "turbo run test",
+    "test:stack": "vitest run --dir test",
+    "rename": "node scripts/rename.mjs",
+    "vendor:effect": "bash scripts/vendor-effect.sh",
+    "plan": "alchemy plan --stage prod",
+    "deploy": "alchemy deploy --stage prod"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/test": "2.0.0-beta.88",
+    "@cloudflare/workers-types": "5.20261211.1",
+    "@effect/language-service": "0.87.5",
+    "@effect/platform-node": "4.2.1",
+    "@effect/tsgo": "0.78.0",
+    "@effect/vitest": "4.2.1",
+    "@monogatari/room-server": "workspace:*",
+    "@monogatari/rpc": "workspace:*",
+    "@sentry/rollup-plugin": "11.27.0",
+    "@types/node": "26.6.12",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.1",
+    "lefthook": "2.3.3",
+    "semguard": "0.8.0",
+    "tsrs": "7.1.0-rc.5",
+    "turbo": "2.11.14",
+    "vite-plus": "1.10.0",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "packageManager": "pnpm@12.29.0"
+}

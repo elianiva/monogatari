@@ -1,29 +1,13 @@
-# Binaries
-/bin/
-/monogatari
-*.exe
-*.test
-*.out
-
-# Go tooling
-/vendor/
-go.work
-go.work.sum
-*.prof
-*.pprof
-coverage.*
-# Secrets and local config
+node_modules/
+.repos/
+dist/
+.turbo/
+.alchemy/
+.wrangler/
+coverage/
 .env
 .env.*
 !.env.example
-# Editors and OS
-.idea/
-.vscode/
-*.swp
+.amp/portals/*
 .DS_Store
-# Amp scratch
-.amp/
-/data/
-/sensei
-*.db
-*.db-*
+styled-system/

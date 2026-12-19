@@ -1,0 +1,13 @@
+% A browser module imports API Worker code, a Domain model, or a host adapter. The browser talks to the RPC contract only, so such an import ships server code to the client. Fix: import schemas and errors from `@monogatari/rpc` and add an RPC that the API Worker answers through the model's port; Sentry's browser SDK stays allowed.
+browser_forbidden(T) :- ref(_, T, _, _, _), startsWith(T, "apps/backend/").
+browser_forbidden(T) :- ref(_, T, _, _, _), startsWith(T, "@monogatari/"), notStartsWith(T, "@monogatari/rpc").
+browser_forbidden(T) :- ref(_, T, _, _, _), startsWith(T, "apps/"), notStartsWith(T, "apps/web/").
+browser_forbidden(T) :- ref(_, T, _, _, _), startsWith(T, "packages/"), notStartsWith(T, "packages/rpc/").
+browser_forbidden(T) :- ref(_, T, _, _, _), startsWith(T, "alchemy").
+browser_forbidden(T) :- ref(_, T, _, _, _), startsWith(T, "@alchemy.run/").
+browser_forbidden(T) :- ref(_, T, _, _, _), startsWith(T, "cloudflare:").
+browser_forbidden(T) :- ref(_, T, _, _, _), startsWith(T, "@cloudflare/").
+browser_forbidden(T) :- ref(_, T, _, _, _), startsWith(T, "wrangler").
+ref(_, Target, _, File, Line),
+startsWith(File, "apps/web/src/"),
+browser_forbidden(Target)

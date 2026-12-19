@@ -1,0 +1,26 @@
+{
+  "name": "@monogatari/room-server",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@monogatari/ai": "workspace:*",
+    "@monogatari/rpc": "workspace:*",
+    "@monogatari/store": "workspace:*",
+    "@monogatari/table": "workspace:*",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@alchemy.run/test": "2.0.0-beta.88",
+    "@effect/vitest": "4.2.1",
+    "vitest": "5.1.2"
+  }
+}

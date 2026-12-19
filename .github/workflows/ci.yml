@@ -1,113 +1,114 @@
-# Checks every change. Each check is its own job, so they run at the same
-# time, and the last job is the one gate for branch protection.
 name: CI
 
 on:
+  # A pull request runs its own CI, so a branch push does not run it twice.
   push:
-    branches: ["main"]
+    branches: [main]
   pull_request:
 
-# A newer push to the same ref supersedes the run in flight. A pull request is
-# cancelled; a push to main runs to the end, so every commit that lands is checked.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
+# Each check is its own job, so they start together and the run ends when
+# the slowest one does. Typecheck, test, and build restore Turbo's cache: a
+# package whose inputs did not change replays its last result.
 jobs:
-  verify:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          go-version-file: go.mod
-      - name: Install tools
-        run: scripts/install-tools.sh
-      - name: Install native libraries
-        run: scripts/install-native.sh
-      - name: Check generated templates are current
-        # The *_templ.go files are committed so a build needs no templ.
-        run: |
-          templ generate
-          git diff --exit-code -- '*_templ.go'
-      - name: Check go.mod and go.sum are tidy
-        run: go mod tidy -diff
-      - name: Check formatting
-        # gofumpt is gofmt with stricter rules, run through golangci-lint.
-        run: golangci-lint fmt --diff
-      - name: Build
-        run: go build ./...
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
 
-  lint:
+  guard:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          go-version-file: go.mod
-      - name: Install tools
-        run: scripts/install-tools.sh
-      - name: Install native libraries
-        run: scripts/install-native.sh
-      # The linter type-checks by compiling and keeps its own analysis cache,
-      # so a run after the first looks only at what changed.
-      - uses: actions/cache@v6
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: leostera/semguard@704c38fe3fa9a06b81f17b094c45a674e40afded # v0.8
         with:
-          path: ~/.cache/golangci-lint
-          key: golangci-lint-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', '.golangci.yml', 'scripts/install-tools.sh') }}
-          restore-keys: golangci-lint-${{ runner.os }}-
-      - name: golangci-lint
-        run: golangci-lint run
+          # Match the semguard in package.json, which `pnpm guard` runs.
+          version: v0.8
+      - run: node scripts/check-policy.ts
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-typecheck-${{ hashFiles('apps/**', 'packages/**', 'pnpm-lock.yaml', 'turbo.json', 'tsconfig*.json', 'vite.config.ts') }}
+          restore-keys: |
+            turbo-${{ runner.os }}-typecheck-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          go-version-file: go.mod
-      - name: Install native libraries
-        run: scripts/install-native.sh
-      - name: Test
-        run: go test -race ./...
-
-  scripts:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+          node-version: 26
+          cache: pnpm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          go-version-file: go.mod
-      - name: Install tools
-        run: scripts/install-tools.sh
-      - name: Check shell scripts
-        run: shellcheck --severity=warning .agents/setup .agents/resume scripts/*.sh
-      - name: Check workflows
-        run: actionlint -color
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-test-${{ hashFiles('apps/**', 'packages/**', 'pnpm-lock.yaml', 'turbo.json', 'tsconfig*.json', 'vite.config.ts') }}
+          restore-keys: |
+            turbo-${{ runner.os }}-test-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
 
-  # One gate for branch protection. It passes only when every job above
-  # passes, so a new check guards main as soon as it is added to needs.
-  checks:
-    if: always()
-    needs: [verify, lint, test, scripts]
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
-      - name: All checks must pass
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          for r in $RESULTS; do
-            if [ "$r" != "success" ]; then
-              echo "One or more checks failed: $RESULTS"
-              exit 1
-            fi
-          done
-          echo "All checks passed."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-build-${{ hashFiles('apps/**', 'packages/**', 'pnpm-lock.yaml', 'turbo.json', 'tsconfig*.json', 'vite.config.ts') }}
+          restore-keys: |
+            turbo-${{ runner.os }}-build-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+  # Deploys alchemy.run.ts to local workerd, as `alchemy dev` does, and calls the
+  # API through the website origin. It needs no Cloudflare credentials.
+  stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:stack
