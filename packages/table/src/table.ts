@@ -10,7 +10,8 @@ import {
 } from '@monogatari/rpc/content'
 import type { Briefing } from '@monogatari/rpc/content'
 import { Job, JobDone, PlayerInfo, TableEvent, identityOf } from '@monogatari/rpc/table'
-import type { TableIntent as Intent, Viewer } from '@monogatari/rpc/table'
+import type { TableIntent as Intent } from '@monogatari/rpc/table'
+import type { Viewer } from '@monogatari/rpc/viewer'
 import {
   AUTO_NEXT_MS,
   GRACE_MS,

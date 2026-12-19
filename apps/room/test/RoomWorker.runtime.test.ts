@@ -6,8 +6,8 @@ import {
   ServerMessage as ServerMessageSchema,
   type TableIntent,
   type TableView,
-  type Viewer,
 } from '@monogatari/rpc/table'
+import type { Viewer } from '@monogatari/rpc/viewer'
 import * as Effect from 'effect/Effect'
 import * as Queue from 'effect/Queue'
 import * as Result from 'effect/Result'

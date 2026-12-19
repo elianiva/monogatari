@@ -1,6 +1,7 @@
 import { Schema } from 'effect'
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { ApiError } from './errors.ts'
+import { Authenticated } from './middleware.ts'
 import { Viewer } from './viewer.ts'
 
 /** The signed-in viewer, or `null` after sign-out. */
@@ -112,7 +113,7 @@ export class SessionRpc extends RpcGroup.make(
     success: Session,
     error: ApiError,
   }),
-) {}
+).middleware(Authenticated) {}
 
 /** Profile and student RPCs. A student reaches only their own profile. */
 export class ProfileRpc extends RpcGroup.make(
@@ -140,7 +141,7 @@ export class ProfileRpc extends RpcGroup.make(
     success: Schema.Void,
     error: ApiError,
   }),
-) {}
+).middleware(Authenticated) {}
 
 /** Settings RPCs. The admin only. */
 export class SettingsRpc extends RpcGroup.make(
@@ -153,7 +154,7 @@ export class SettingsRpc extends RpcGroup.make(
     success: Settings,
     error: ApiError,
   }),
-) {}
+).middleware(Authenticated) {}
 
 /** One choice of a voice picker. */
 export const VoiceOption = Schema.Struct({
@@ -174,4 +175,4 @@ export class VoicesRpc extends RpcGroup.make(
     success: VoiceLists,
     error: ApiError,
   }),
-) {}
+).middleware(Authenticated) {}

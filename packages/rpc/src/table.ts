@@ -15,6 +15,7 @@ import {
   Word,
   WriteExercise,
 } from './content.ts'
+import { Viewer } from './viewer.ts'
 
 /**
  * The Room table wire contract. Every open Room page holds a WebSocket to the
@@ -58,17 +59,6 @@ export const TURN_GRACE_MS = 1_500
 export const AUTO_NEXT_MS = 4_000
 /** How long a player whose page closed keeps their lobby seat. */
 export const LOBBY_DROP_MS = 10_000
-
-/** The signed-in person behind a socket, forwarded by the API Worker on the upgrade. */
-export const Viewer = Schema.Struct({
-  userId: Schema.NullOr(Schema.Int),
-  admin: Schema.Boolean,
-  /** The name the student joins with. */
-  name: Schema.String,
-  /** The profile level label, such as `Mid N4`, or `N4` for its middle step. Empty when unknown. */
-  level: Schema.String,
-})
-export type Viewer = typeof Viewer.Type
 
 export const identityOf = (
   viewer: Viewer,

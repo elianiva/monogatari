@@ -6,6 +6,7 @@ import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
 import * as Option from 'effect/Option'
 import * as Redacted from 'effect/Redacted'
+import * as Schema from 'effect/Schema'
 import { Database } from '@monogatari/room-server/Database'
 import RoomWorker from '@monogatari/room-server/RoomWorker'
 import { API_PREFIX } from '@monogatari/rpc'
@@ -33,20 +34,24 @@ const SentryConfig = Config.all({
   ),
 })
 
+/** A non-empty secret, read as a redacted `Config` value so it never prints. */
+const secret = (name: string) => Config.schema(Schema.Redacted(Schema.NonEmptyString), name)
+
 /**
  * The API Worker's sign-in secrets: the admin password and the HMAC key that
- * signs the session cookie. Both are read as redacted `Config` values, so a
- * missing value fails the deploy and the value never prints. A non-production
- * stage gets a local development default when the variable is unset.
+ * signs the session cookie. On the `prod` stage a missing or empty value fails
+ * the deploy. Every other stage, such as local dev and `pnpm test:stack`, falls
+ * back to a development default.
  */
-const AccountsConfig = Config.all({
-  adminPassword: Config.Redacted('ADMIN_PASSWORD').pipe(
-    Config.orElse(() => Config.succeed(Redacted.make('admin-pass'))),
-  ),
-  sessionSecret: Config.Redacted('SESSION_SECRET').pipe(
-    Config.orElse(() => Config.succeed(Redacted.make('dev-session-secret'))),
-  ),
-})
+const accountsConfig = (stage: string) => {
+  const required = stage === 'prod'
+  const read = (name: string, fallback: string) =>
+    required ? secret(name) : secret(name).pipe(Config.withDefault(Redacted.make(fallback)))
+  return Config.all({
+    adminPassword: read('ADMIN_PASSWORD', 'admin-pass'),
+    sessionSecret: read('SESSION_SECRET', 'dev-session-secret'),
+  })
+}
 
 /**
  * Per-IP limits at the website Worker, before a request reaches the API. A
@@ -73,7 +78,7 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const stage = yield* Alchemy.Stage
     const sentry = yield* SentryConfig
-    const accounts = yield* AccountsConfig
+    const accounts = yield* accountsConfig(stage)
     const sentryEnv = {
       ...Option.match(sentry.dsn, {
         onNone: () => ({}),

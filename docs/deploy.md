@@ -58,7 +58,8 @@ template should not deploy itself when someone pushes.
 
 1. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as repository secrets.
    The workflow also reads `CLOUDFLARE_ACCOUNT_ID` from a repository variable if
-   you prefer.
+   you prefer. Add `ADMIN_PASSWORD` and `SESSION_SECRET` as secrets too; the
+   `prod` deploy fails without them (see [Sign-in secrets](#sign-in-secrets)).
 2. Add `VITE_SENTRY_DSN`, `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and
    `SENTRY_PROJECT` if you want Sentry. The workflow sets
    `VITE_SENTRY_RELEASE` to the commit. Sentry is optional: without a DSN the
@@ -127,6 +128,22 @@ Run `pnpm plan` to see the resource diff before `pnpm deploy`.
 
 Add the variable to the `env` of the deploy step in the workflow, or to the `production`
 environment secrets.
+
+## Sign-in secrets
+
+The API Worker reads two secrets, which `alchemy.run.ts` passes to it as
+bindings:
+
+| Variable         | What it is                                                                                           |
+| ---------------- | ---------------------------------------------------------------------------------------------------- |
+| `ADMIN_PASSWORD` | The admin's sign-in password.                                                                        |
+| `SESSION_SECRET` | The HMAC key that signs the session cookie. Use a long random value, such as `openssl rand -hex 32`. |
+
+On the `prod` stage both are required: a deploy where either one is missing or
+empty fails before it changes anything. Every other stage, such as local dev
+and `pnpm test:stack`, falls back to `admin-pass` and `dev-session-secret`, so
+never expose a non-production stage publicly without setting both. Changing
+`SESSION_SECRET` signs everyone out.
 
 ## Rollback
 

@@ -1,6 +1,7 @@
 import { Schema } from 'effect'
 import { expect, test } from 'vitest'
-import { identityOf, TableIntent, TableView, Viewer } from './table.ts'
+import { identityOf, TableIntent, TableView } from './table.ts'
+import { Viewer } from './viewer.ts'
 import { ClientMessage, ServerMessage } from './table.ts'
 
 test('TableIntent decodes a tagged intent', () => {

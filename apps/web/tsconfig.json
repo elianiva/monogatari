@@ -9,6 +9,13 @@
           {
             "include": ["src/**/*.ts"],
             "options": {
+              "allowedUnstableApis": ["effect/ui"],
+              "allowedExperimentalApis": ["effect/ui"]
+            }
+          },
+          {
+            "include": ["src/app/**/*.ts"],
+            "options": {
               "allowedUnstableApis": ["effect/ui", "effect/reactivity/AsyncResult"],
               "allowedExperimentalApis": ["effect/ui"]
             }
@@ -16,11 +23,7 @@
           {
             "include": ["src/**/*.test.ts"],
             "options": {
-              "allowedUnstableApis": [
-                "effect/ui",
-                "effect/reactivity/AsyncResult",
-                "@effect/vitest"
-              ],
+              "allowedUnstableApis": ["effect/ui", "@effect/vitest"],
               "allowedExperimentalApis": ["effect/ui"],
               "diagnosticSeverity": {
                 "strictEffectProvide": "off"
@@ -30,12 +33,7 @@
           {
             "include": ["src/platform/**/*.ts"],
             "options": {
-              "allowedUnstableApis": [
-                "effect/ui",
-                "effect/reactivity/AsyncResult",
-                "effect/rpc",
-                "effect/http"
-              ],
+              "allowedUnstableApis": ["effect/ui", "effect/rpc", "effect/http"],
               "allowedExperimentalApis": ["effect/ui"]
             }
           }

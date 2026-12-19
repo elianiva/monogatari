@@ -6,7 +6,7 @@ import type {
   Seg,
 } from '@monogatari/rpc/content'
 import { identityOf } from '@monogatari/rpc/table'
-import type { Viewer } from '@monogatari/rpc/table'
+import type { Viewer } from '@monogatari/rpc/viewer'
 import type {
   ExerciseView,
   Furigana,

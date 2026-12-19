@@ -1,12 +1,7 @@
 import * as Cloudflare from '@alchemy.run/cloudflare'
 import { Gemini, LanguageModel, Writer } from '@monogatari/ai'
-import {
-  ClientMessage,
-  identityOf,
-  ServerMessage,
-  type TableEvent,
-  Viewer,
-} from '@monogatari/rpc/table'
+import { ClientMessage, identityOf, ServerMessage, type TableEvent } from '@monogatari/rpc/table'
+import { Viewer } from '@monogatari/rpc/viewer'
 import { TableState } from '@monogatari/table/state'
 import { initialTableState, stepTable, type TableOutput } from '@monogatari/table/table'
 import { viewFor } from '@monogatari/table/view'

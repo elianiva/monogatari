@@ -8,7 +8,7 @@ import { Schema } from 'effect'
  * upgrade.
  */
 export const Viewer = Schema.Struct({
-  userId: Schema.NullOr(Schema.Finite),
+  userId: Schema.NullOr(Schema.Int),
   admin: Schema.Boolean,
   name: Schema.String,
   level: Schema.String,

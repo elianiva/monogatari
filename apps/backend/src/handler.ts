@@ -204,19 +204,5 @@ export const handlerFor = (input: HandlerInput) => {
     Layer.provideMerge(RpcSerialization.layerJson),
   )
   const app = Layer.mergeAll(rpc, sessionRoutes)
-
-  // `HttpRouter.toWebHandler` needs a layer that provides nothing. The RPC
-  // group's middleware adds `ViewerService` to the handler layer's type, but
-  // only for handler bodies, which run after the context is provided.
-  // `HttpRouter.toWebHandler` needs a layer that provides nothing. The RPC
-  // group's middleware adds `ViewerService` to the handler layer's type, but
-  // only for handler bodies, which run after the context is provided.
-  // @effect-diagnostics unsafeEffectTypeAssertion:off
-  // The cast only erases services that are already provided: the handler
-  // bodies run with `context`, which `Layer.provideMerge` puts in the layer's
-  // output, so `toWebHandler` receives a layer that provides everything.
-  // @effect-diagnostics unsafeEffectTypeAssertion:off
-  return HttpRouter.toWebHandler(
-    Layer.provideMerge(app, context) as unknown as Layer.Layer<never, never, never>,
-  )
+  return HttpRouter.toWebHandler(Layer.provideMerge(app, context))
 }
