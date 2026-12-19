@@ -68,8 +68,9 @@ export const storesFor = (db: D1Like) => {
       queries.studentById(id).pipe(Effect.provideService(Sql, sql), Effect.mapError(failure)),
     studentSave: (edit) =>
       queries.studentSave(edit).pipe(Effect.provideService(Sql, sql), Effect.mapError(failure)),
-    studentsList: () =>
-      queries.studentsList().pipe(Effect.provideService(Sql, sql), Effect.mapError(failure)),
+    studentsList: queries
+      .studentsList()
+      .pipe(Effect.provideService(Sql, sql), Effect.mapError(failure)),
     studentFindOrCreate: (name) =>
       queries
         .studentFindOrCreate(name)

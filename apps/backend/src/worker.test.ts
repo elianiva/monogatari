@@ -130,16 +130,13 @@ it.effect('the API Worker serves the shared RPC contract over HTTP', () =>
     const Envelope = Schema.Array(
       Schema.Struct({
         exit: Schema.Union([
-          Schema.Struct({
-            _tag: Schema.Literal('Success'),
-            value: Schema.Struct({ message: Schema.String }),
-          }),
-          Schema.Struct({ _tag: Schema.String }),
+          Schema.TaggedStruct('Success', { value: Schema.Struct({ message: Schema.String }) }),
+          Schema.TaggedStruct('Failure', { message: Schema.optionalKey(Schema.String) }),
         ]),
       }),
     )
     const body = yield* Effect.promise(() => rpc.text())
-    const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Envelope))(body)
+    const decoded = yield* Schema.decodeEffect(Schema.fromJsonString(Envelope))(body)
     const envelope = decoded[0]
     assert.strictEqual(envelope?.exit._tag, 'Success')
     assert.deepStrictEqual(envelope?.exit, {

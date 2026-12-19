@@ -62,7 +62,7 @@ export const ProfileHandlers = ProfileRpc.toLayer(
       studentsList: Effect.fn('Profile.studentsList')(function* () {
         const viewer = yield* ViewerService
         if (!viewer.admin) return yield* denied()
-        return yield* store.studentsList().pipe(Effect.mapError(storeFailure))
+        return yield* store.studentsList.pipe(Effect.mapError(storeFailure))
       }),
 
       studentsAdd: Effect.fn('Profile.studentsAdd')(function* (input) {

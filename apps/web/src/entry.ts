@@ -1,7 +1,9 @@
 import { Effect, Layer } from 'effect'
-import { BrowserHost } from 'effect/ui/html'
-import { Main, styles } from './app/main.ts'
-import { ApiRpc } from './platform/rpc.ts'
+import { BrowserHost, BrowserRouter } from 'effect/ui/html'
+import { Router } from 'effect/ui'
+import { Main } from './app/main.ts'
+import { AppRoute } from './app/routes.ts'
+import { styles } from './app/styles.ts'
 import { crashReporter, slowReporter, startSentry, tracerLayer } from './platform/sentry.ts'
 import './styles.css'
 
@@ -19,8 +21,10 @@ addEventListener('vite:preloadError', () => {
 const root = document.getElementById('root')
 if (root === null) throw new Error('Missing #root element')
 
+const router = BrowserRouter.layer({ routes: AppRoute })
+
 const App = Layer.suspend(() =>
-  BrowserHost.mount(Main, {}, root, {
+  BrowserHost.mount(Main, Router.props(AppRoute), root, {
     fallback: (_failure, h) =>
       h.main
         .class(styles.page)
@@ -28,10 +32,7 @@ const App = Layer.suspend(() =>
           h.h1.children('Something went wrong.'),
           h.p.children('Reload the page to retry.'),
         ),
-  }),
+  }).pipe(Layer.provide(router)),
 )
 
-Layer.mergeAll(App, ApiRpc.layer, tracerLayer, crashReporter, slowReporter).pipe(
-  Layer.launch,
-  Effect.runFork,
-)
+Layer.mergeAll(App, tracerLayer, crashReporter, slowReporter).pipe(Layer.launch, Effect.runFork)

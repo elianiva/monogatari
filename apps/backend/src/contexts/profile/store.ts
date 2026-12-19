@@ -30,7 +30,7 @@ export class ProfileStore extends Context.Service<
   Readonly<{
     studentById: (id: number) => Effect.Effect<Student | undefined, ProfileStoreError>
     studentSave: (edit: Student) => Effect.Effect<Student, ProfileStoreError>
-    studentsList: () => Effect.Effect<ReadonlyArray<Student>, ProfileStoreError>
+    studentsList: Effect.Effect<ReadonlyArray<Student>, ProfileStoreError>
     studentFindOrCreate: (name: string) => Effect.Effect<Student, ProfileStoreError>
     studentDelete: (id: number) => Effect.Effect<void, ProfileStoreError>
     notesList: (

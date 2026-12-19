@@ -1,126 +1,181 @@
-import { Schema } from 'effect'
-import { UiSchema } from 'effect/ui'
-import { Head } from 'effect/ui'
-import { Html } from 'effect/ui/html'
-import { css } from '#styled-system/css'
+import { Layer, Schema } from 'effect'
+import { AsyncResult } from 'effect/reactivity'
+import { Command, Component, Head, Router, UiSchema } from 'effect/ui'
+import { Html, HtmlHead } from 'effect/ui/html'
+import { GetSession, WebRpc } from './queries.ts'
+import { AppRoute } from './routes.ts'
+import { Shell, ShellEvents, type ShellPlace } from './shell/Shell.ts'
+import { Login, LoginEvents } from './login/Login.ts'
+import { Home } from './home/Home.ts'
+import { Profile, ProfileEvents } from './profile/Profile.ts'
+import { Students, StudentsEvents } from './students/Students.ts'
+import { Settings } from './settings/Settings.ts'
+import { Room } from './room/Room.ts'
+import { Speak } from './speak/Speak.ts'
+import { styles } from './styles.ts'
 
-export const Message = UiSchema.TaggedEnum({
-  ClickedContinue: {},
+const AppNavigation = Router.navigable(AppRoute)
+
+export const MainMessage = UiSchema.TaggedEnum({
+  ChangedRoute: { route: AppRoute },
+  SignedIn: {},
+  SignedOut: {},
+  ProfileSaved: { name: Schema.String },
+  StudentDeleted: {},
+  OpenedStudent: { id: Schema.Int },
 })
-export type Message = typeof Message.Type
 
-export const styles = {
-  page: css({
-    display: 'flex',
-    minH: '100vh',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: '4',
-    w: 'min(100% - 3rem, 48rem)',
-    mx: 'auto',
-    py: '16',
-  }),
-  eyebrow: css({
-    my: '0.8rem',
-    color: 'muted',
-    fontFamily: 'mono',
-    fontSize: '0.8rem',
-    letterSpacing: '0.12em',
-  }),
-  title: css({
-    maxW: '14ch',
-    fontSize: 'clamp(2.5rem, 8vw, 4.5rem)',
-    fontWeight: 'bold',
-    lineHeight: '1.02',
-    letterSpacing: '-0.05em',
-  }),
-  description: css({
-    maxW: '42rem',
-    my: '1.1rem',
-    color: 'muted',
-    fontSize: '1.1rem',
-    lineHeight: '1.6',
-  }),
-  card: css({
-    mt: '4',
-    p: '6',
-    border: '1px solid',
-    borderColor: 'line',
-    borderRadius: '1rem',
-    bg: 'white',
-    boxShadow: '0 1rem 2.5rem rgb(23 32 51 / 6%)',
-  }),
-  cardTitle: css({ mb: '0.83em', fontSize: '1.5rem', fontWeight: 'bold' }),
-  cardText: css({ mt: '4', color: 'muted', lineHeight: '1.6' }),
-  action: css({
-    mt: '1.25rem',
-    px: '1.1rem',
-    py: '0.65rem',
-    border: '1px solid',
-    borderColor: 'ink',
-    borderRadius: '0.6rem',
-    bg: 'ink',
-    color: 'canvas',
-    fontSize: '0.95rem',
-    fontWeight: 'semibold',
-    cursor: 'pointer',
-    transition: 'background 120ms ease, transform 120ms ease',
-    _hover: { bg: 'inkHover', borderColor: 'inkHover' },
-    _active: { transform: 'translateY(1px)' },
-    _focusVisible: { outline: '2px solid', outlineColor: 'ink', outlineOffset: '2px' },
-  }),
-  status: css({
-    mt: '4',
-    pl: '0.9rem',
-    borderLeft: '2px solid',
-    borderColor: 'ink',
-    fontFamily: 'mono',
-    fontSize: '0.85rem',
-  }),
+const shellPlace = (route: AppRoute): ShellPlace => {
+  switch (route._tag) {
+    case 'Home':
+      return 'home'
+    case 'Profile':
+      return 'profile'
+    case 'Students':
+      return 'students'
+    case 'Student':
+      return 'student'
+    case 'Settings':
+      return 'settings'
+    case 'Room':
+      return 'room'
+    case 'Speak':
+      return 'speak'
+    default:
+      return 'login'
+  }
 }
 
-export const Main = Html.component({
+const routeNeedsAdmin = (route: AppRoute): boolean =>
+  route._tag === 'Students' || route._tag === 'Student' || route._tag === 'Settings'
+
+const MainDef = Html.component({
   name: 'Main',
-  props: Schema.Struct({}),
-  model: Schema.Struct({ ready: Schema.Boolean }),
-  message: Message,
+  props: Schema.Struct({ route: AppRoute }),
+  model: Schema.Struct({ route: AppRoute }),
+  message: MainMessage,
+  queries: { session: { query: GetSession, args: () => ({}) } },
 }).make({
-  init: () => ({ ready: false }),
-  update: {
-    ClickedContinue: ($) => $.evolve({ ready: true }),
-  },
-  head: () => [Head.title('Monogatari')],
+  init: ($) => ({ route: $.props.route }),
+  update: ($, message) =>
+    MainMessage.match(message, {
+      ChangedRoute: ({ route }) => ({ route }),
+      SignedIn: () => $.run(AppNavigation.Home.replace().pipe(Command.asNoop)),
+      SignedOut: () => $.run(AppNavigation.Login.replace().pipe(Command.asNoop)),
+      ProfileSaved: () => $.model,
+      StudentDeleted: () => $.run(AppNavigation.Students.replace().pipe(Command.asNoop)),
+      OpenedStudent: ({ id }) =>
+        $.run(AppNavigation.Student.replace({ params: { id: String(id) } }).pipe(Command.asNoop)),
+    }),
+  subscriptions: ({ model }) => [
+    Router.subscription(AppRoute, model.route, (route) => MainMessage.ChangedRoute({ route })),
+  ],
+  head: () => [Head.title('Sensei'), HtmlHead.lang('en')],
   view: (h, model) =>
-    h.main
-      .class(styles.page)
-      .children(
-        h.p.class(styles.eyebrow).children('EFFECT · EFFECT UI · CLOUDFLARE'),
-        h.h1.class(styles.title).children('Your application starts here.'),
-        h.p
-          .class(styles.description)
-          .children(
-            model.ready
-              ? 'The web app is ready for your product domains.'
-              : 'The web and API Workers are separate apps, composed by Alchemy.',
-          ),
-        h.section
-          .class(styles.card)
-          .children(
-            h.h2.class(styles.cardTitle).children('A clean starting point'),
-            h.p
-              .class(styles.cardText)
-              .children('Use the RPC client in platform/rpc.ts to load data from the API Worker.'),
-            model.ready
-              ? h.p
-                  .class(styles.status)
-                  .attr('role', 'status')
-                  .attr('aria-live', 'polite')
-                  .children('Message handled. The update function returned a new model.')
-              : h.button
-                  .class(styles.action)
-                  .attr('type', 'button')
-                  .on('click', Message.ClickedContinue())
-                  .children('Run the update loop'),
-          ),
-      ),
+    AsyncResult.match(h.queries.session, {
+      onInitial: () => h.main.class(styles.page).children(h.p('Loading…')),
+      onFailure: () =>
+        h.main
+          .class(styles.page)
+          .children(h.p.attr('role', 'alert').children('Could not reach the server.')),
+      onSuccess: ({ value: viewer }) => {
+        const route = model.route
+        if (route._tag === 'Login') {
+          return viewer === null
+            ? Login(h, {
+                key: 'login',
+                onEmit: {
+                  SignedIn: () => MainMessage.SignedIn(),
+                },
+              })
+            : h.main
+                .class(styles.page)
+                .children(
+                  h.button
+                    .attr('type', 'button')
+                    .class(styles.btn, styles.btnPrimary)
+                    .on('click', MainMessage.SignedIn())
+                    .children('Main menu'),
+                )
+        }
+        if (route._tag === 'NotFound') {
+          return h.main.class(styles.page).children(h.h1('Page not found'))
+        }
+        if (viewer === null) {
+          return h.main
+            .class(styles.page)
+            .children(
+              h.h1('Sign in to continue.'),
+              h.a
+                .attr('href', AppRoute.Login.href())
+                .class(styles.btn, styles.btnPrimary)
+                .children('Sign in'),
+            )
+        }
+        if (routeNeedsAdmin(route) && !viewer.admin) {
+          return h.main.class(styles.page).children(h.h1('Admins only.'))
+        }
+        const place = shellPlace(route)
+        const page = (() => {
+          switch (route._tag) {
+            case 'Home':
+              return Home(h, {
+                key: 'home',
+                props: { name: viewer.name, admin: viewer.admin },
+                onEmit: { SignedOut: () => MainMessage.SignedOut() },
+              })
+            case 'Profile':
+              return Profile(h, {
+                key: 'profile',
+                props: { admin: viewer.admin },
+                onEmit: {
+                  Saved: (event) => MainMessage.ProfileSaved({ name: event.name }),
+                  Deleted: () => MainMessage.ProfileSaved({ name: viewer.name }),
+                },
+              })
+            case 'Student':
+              return Profile(h, {
+                key: `student-${route.params.id}`,
+                props: { id: Number(route.params.id), admin: true },
+                onEmit: {
+                  Saved: (event) => MainMessage.ProfileSaved({ name: event.name }),
+                  Deleted: () => MainMessage.StudentDeleted(),
+                },
+              })
+            case 'Students':
+              return Students(h, {
+                key: 'students',
+                onEmit: {
+                  OpenStudent: (event) => MainMessage.OpenedStudent({ id: event.id }),
+                },
+              })
+            case 'Settings':
+              return Settings(h, { key: 'settings' })
+            case 'Room':
+              return Room(h, { key: 'room' })
+            case 'Speak':
+              return Speak(h, { key: 'speak' })
+            default:
+              return null
+          }
+        })()
+        return h.div.class(styles.shell).children(
+          Shell(h, {
+            key: 'shell',
+            props: { viewer, place },
+            onEmit: {
+              SignedOut: () => MainMessage.SignedOut(),
+            },
+          }),
+          page,
+        )
+      },
+    }),
 })
+
+const sessionLayer = GetSession.layer.pipe(Layer.provide(WebRpc.layer))
+const mainServices = Layer.mergeAll(sessionLayer, WebRpc.layer)
+
+export const Main = MainDef.pipe(Component.provide(mainServices))
+
+export { LoginEvents, ShellEvents, ProfileEvents, StudentsEvents }
