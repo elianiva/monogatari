@@ -96,7 +96,8 @@ export const linePrompt = (
       Setting: plan.scenario.setting,
       Solo: p.solo,
       Characters: plan.characters,
-      History: p.history,
+      // The template reads .Name, .JP, and .EN, as Go's TLine fields are named.
+      History: p.history.map((h) => ({ Name: h.name, JP: h.jp, EN: h.en })),
       Prev: p.prev,
       Beat: p.beat,
       Next: p.next,

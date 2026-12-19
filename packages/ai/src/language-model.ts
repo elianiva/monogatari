@@ -1,5 +1,5 @@
-import { Context, Effect, Duration, Result, Schema } from 'effect'
-import { parseUnknown } from './template.ts'
+import { Context, Effect, Duration, Result, Schema, Stream } from 'effect'
+import { parseUnknown } from './prompts/template.ts'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import {
   type Adapter,
@@ -34,12 +34,56 @@ const Completion = Schema.Struct({
 })
 const decodeCompletion = Schema.decodeUnknownResult(Completion)
 
+/** One event of a streamed chat completion, as far as the Go streamOnce reads it. */
+const StreamEvent = Schema.Struct({
+  choices: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Array(
+        Schema.Struct({
+          delta: Schema.optionalKey(
+            Schema.NullOr(
+              Schema.Struct({ content: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+            ),
+          ),
+        }),
+      ),
+    ),
+  ),
+  error: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ message: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+  ),
+})
+const decodeStreamEvent = Schema.decodeUnknownResult(StreamEvent)
+
+/**
+ * The text one line of a streamed reply adds, as the Go streamOnce reads it: only
+ * `data: ` lines count, `[DONE]` and lines that are not JSON are skipped (empty
+ * text), and an `error` event fails the call.
+ */
+const sseDelta = (who: string, line: string): Result.Result<string, ChatError> => {
+  if (!line.startsWith('data: ')) return Result.succeed('')
+  const payload = line.slice('data: '.length)
+  if (payload === '[DONE]') return Result.succeed('')
+  const parsed = Result.try(() => parseUnknown(payload))
+  if (Result.isFailure(parsed)) return Result.succeed('')
+  const event = decodeStreamEvent(parsed.success)
+  if (Result.isFailure(event)) return Result.succeed('')
+  const error = event.success.error
+  if (error !== undefined && error !== null) {
+    return Result.fail(new ChatError({ message: `${who}: ${error.message ?? ''}` }))
+  }
+  return Result.succeed(event.success.choices?.[0]?.delta?.content ?? '')
+}
+
 type ChatFailure = ApiError | ChatError | TransportError
 
 /** The failure of one chat call, as a plain value for callers outside an Effect. */
 export type ChatErrorValue = ChatFailure
 
 const truncate = (s: string, max: number): string => (s.length > max ? s.slice(0, max) : s)
+
+const toTransportError = (error: { readonly message: string }): TransportError =>
+  new TransportError({ message: error.message })
 
 export class LanguageModel extends Context.Service<
   LanguageModel,
@@ -56,6 +100,18 @@ export class LanguageModel extends Context.Service<
       jsonMode: boolean,
       pick?: Pick,
     ) => Effect.Effect<string, ChatFailure>
+    /**
+     * Sends one streamed chat completion (`stream: true`) and emits each piece
+     * of the reply's text as it arrives. JSON mode falls back like `chat`. A
+     * reply with no text, such as a provider that answers without streaming,
+     * fails with `empty response` once the body ends.
+     */
+    readonly chatStream: (
+      settings: WriterSettings,
+      model: string,
+      messages: ReadonlyArray<ChatMessage>,
+      jsonMode: boolean,
+    ) => Stream.Stream<string, ChatFailure>
     /**
      * Runs the generate loop: up to four attempts, rotating through the
      * model list, waiting 2 s times the attempt number after a failed call,
@@ -122,6 +178,77 @@ export class LanguageModel extends Context.Service<
       }
       return first.message.content
     })
+
+    /** Opens one streamed call: fails on a non-200 status, then streams the reply's text. */
+    const postStream = Effect.fnUntraced(function* (
+      a: Adapter,
+      model: string,
+      messages: ReadonlyArray<ChatMessage>,
+      jsonMode: boolean,
+    ): Effect.fn.Return<Stream.Stream<string, ChatFailure>, ApiError | TransportError> {
+      const request = HttpClientRequest.post(a.url).pipe(
+        HttpClientRequest.setHeaders(requestHeaders(a)),
+        HttpClientRequest.bodyJsonUnsafe(requestBody(a, model, messages, jsonMode, true)),
+      )
+      const response = yield* client.execute(request).pipe(Effect.mapError(toTransportError))
+      if (response.status !== 200) {
+        const text = yield* response.text.pipe(Effect.mapError(toTransportError))
+        return yield* new ApiError({
+          who: a.name,
+          status: response.status,
+          body: truncate(text, 300),
+        })
+      }
+      let got = false
+      const sawText = Effect.sync(() => {
+        got = true
+      })
+      const deltas = response.stream.pipe(
+        Stream.mapError(toTransportError),
+        Stream.decodeText,
+        Stream.splitLines,
+        Stream.mapEffect((line) => Effect.fromResult(sseDelta(a.name, line))),
+        Stream.filter((delta) => delta !== ''),
+        Stream.tap(() => sawText),
+      )
+      return Stream.concat(
+        deltas,
+        Stream.suspend(() =>
+          got ? Stream.empty : Stream.fail(new ChatError({ message: 'empty response' })),
+        ),
+      )
+    })
+
+    const openChatStream = Effect.fn('LanguageModel.chatStream')(function* (
+      settings: WriterSettings,
+      model: string,
+      messages: ReadonlyArray<ChatMessage>,
+      jsonMode: boolean,
+    ): Effect.fn.Return<Stream.Stream<string, ChatFailure>, ChatFailure> {
+      const adapter = requireAdapter(settings)
+      if (adapter instanceof UnknownProviderError) {
+        return yield* new ChatError({ message: adapter.message })
+      }
+      const key = `${adapter.name}:${model}`
+      const skip = noFormat.has(key)
+      if (!jsonMode || skip) return yield* postStream(adapter, model, messages, false)
+      const first = yield* postStream(adapter, model, messages, true).pipe(
+        Effect.catchIf(
+          (error) => error._tag === 'ApiError' && error.status === 400,
+          () => Effect.succeed(null),
+        ),
+      )
+      if (first !== null) return first
+      noFormat.add(key)
+      return yield* postStream(adapter, model, messages, false)
+    })
+
+    const chatStream: LanguageModel['Service']['chatStream'] = (
+      settings,
+      model,
+      messages,
+      jsonMode,
+    ) => Stream.unwrap(openChatStream(settings, model, messages, jsonMode))
 
     /** The models a call rotates through: a picked model beats the list, which beats the provider default. */
     const modelsForCall = (a: Adapter, settings: WriterSettings): ReadonlyArray<string> => {
@@ -215,7 +342,7 @@ export class LanguageModel extends Context.Service<
       },
     )
 
-    return LanguageModel.of({ chat, generate })
+    return LanguageModel.of({ chat, chatStream, generate })
   }).pipe(Effect.withSpan('LanguageModel.layer'))
 
   /** Provides the service over whatever `HttpClient` is in context. */

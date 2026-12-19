@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, layer } from '@effect/vitest'
-import { Duration, Effect, Fiber } from 'effect'
+import { Duration, Effect, Fiber, Queue, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { Writer } from '../src/writer.ts'
+import { Writer } from '../src/story/writer.ts'
 import { LanguageModel } from '../src/language-model.ts'
-import type { PlayerInfo } from '../src/writer.ts'
-import { makeFakeHttp, writerLayer, languageModelLayer } from './harness.ts'
+import type { PlayerInfo, ScriptEntry } from '../src/story/writer.ts'
+import { mockLine } from '../src/story/mock.ts'
+import { makeFakeHttp, openStream, writerLayer, languageModelLayer } from './harness.ts'
 
 const players: ReadonlyArray<PlayerInfo> = [
   { index: 0, name: 'Budi', level: 'Low N5', pos: 'lower', levelDesc: 'beginner' },
@@ -48,6 +49,32 @@ const lineJSON = {
   english: 'It rains today.',
   quiz: { question: 'q', options: ['a', 'b', 'c', 'd'], answer: 1, explanation: 'why' },
 }
+
+/**
+ * One SSE event of a streamed chat completion, in the envelope OpenRouter sends
+ * (`chat.completion.chunk`, one choice with a `delta`).
+ */
+const sseEvent = (content: string): string =>
+  `data: ${JSON.stringify({
+    id: 'gen-1766130000-a1b2c3',
+    provider: 'StepFun',
+    model: 'deepseek/deepseek-v4.1-flash-1017',
+    object: 'chat.completion.chunk',
+    created: 1766130000,
+    choices: [
+      { index: 0, delta: { role: 'assistant', content }, finish_reason: null, logprobs: null },
+    ],
+  })}\n\n`
+
+/** A whole streamed reply: a keep-alive comment, the role event, the pieces, the finish event, and `[DONE]`. */
+const sseBody = (pieces: ReadonlyArray<string>): string =>
+  [
+    ': OPENROUTER PROCESSING\n\n',
+    sseEvent(''),
+    ...pieces.map(sseEvent),
+    `data: ${JSON.stringify({ id: 'gen-1766130000-a1b2c3', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1200, completion_tokens: 640, total_tokens: 1840 } })}\n\n`,
+    'data: [DONE]\n\n',
+  ].join('')
 
 const fake = makeFakeHttp()
 beforeEach(() => {
@@ -498,19 +525,16 @@ describe('Writer.script and Writer.annotate', () => {
   }
 
   layer(writerLayer(fake))(
-    'writes the whole script in one call and fills missing lines with single calls',
+    'writes the whole script in one streamed call and fills missing lines with single calls',
     (it) => {
       it.effect('runs', () =>
         Effect.gen(function* () {
-          // One script reply with both lines; the second line is structurally bad, so it is rewritten with `line`.
-          fake.chat(
-            JSON.stringify({
-              lines: [
-                lineJSON,
-                { ...lineJSON, chunks: [[{ text: '雨' }], [{ text: 'が' }], [{ text: 'です' }]] },
-              ],
-            }),
-          )
+          // One streamed script with both lines; the second line is structurally bad, so it is rewritten with `line`.
+          const bad = {
+            ...lineJSON,
+            chunks: [[{ text: '雨' }], [{ text: 'が' }], [{ text: 'です' }]],
+          }
+          fake.reply({ status: 200, body: sseBody([JSON.stringify({ lines: [lineJSON, bad] })]) })
           fake.chat(JSON.stringify(lineJSON))
           const writer = yield* Writer
           const out = yield* writer.script(gemini, plan, players)
@@ -593,4 +617,205 @@ describe('Writer.script and Writer.annotate', () => {
       )
     },
   )
+})
+
+describe('Writer.scriptStream', () => {
+  const fake = makeFakeHttp()
+  beforeEach(() => {
+    fake.requests.length = 0
+    fake.queue.length = 0
+  })
+
+  const plan = {
+    scenario: { title: 't', setting: 's', premise: 'p', mood: 'calm' },
+    characters: [
+      { player: 0, name: 'ハル', emoji: '🦊', personality: 'kind', speechStyle: 'polite' },
+    ],
+    briefings: [],
+    linePlan: [
+      { index: 0, player: 0, beat: 'b0', grammar: 'g', mood: 'calm' },
+      { index: 1, player: 0, beat: 'b1', grammar: 'g', mood: 'calm' },
+      { index: 2, player: 0, beat: 'b2', grammar: 'g', mood: 'calm' },
+    ],
+  }
+  // Three lines that pass the checks, told apart by their English. Line 1 has a brace and an
+  // escaped quote inside a string, which must not end the object early.
+  const line0 = { ...lineJSON, english: 'Line zero.' }
+  const line1 = { ...lineJSON, english: 'She said "hi" {softly}.' }
+  const line2 = { ...lineJSON, english: 'Line two.' }
+  const englishOf = (entries: ReadonlyArray<{ readonly line: { readonly english: string } }>) =>
+    entries.map((e) => e.line.english)
+
+  layer(writerLayer(fake))(
+    'emits each line as soon as it is parsed, before the stream ends',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          const body = openStream()
+          fake.reply(body.reply)
+          const writer = yield* Writer
+          const got = yield* Queue.unbounded<ScriptEntry>()
+          const fiber = yield* Effect.forkChild(
+            writer
+              .scriptStream(gemini, plan, players)
+              .pipe(Stream.runForEach((e) => Queue.offer(got, e))),
+          )
+          // The reply's text splits objects across events at arbitrary points.
+          const text = JSON.stringify({ lines: [line0, line1, line2] })
+          const cut0 = text.indexOf(JSON.stringify(line1)) - 1
+          const cut1 = text.indexOf(JSON.stringify(line2)) - 1
+          body.push(': OPENROUTER PROCESSING\n\n' + sseEvent(''))
+          body.push(sseEvent(text.slice(0, 20)) + sseEvent(text.slice(20, cut0 + 1)))
+          const first = yield* Queue.take(got)
+          expect(first.index).toBe(0)
+          expect(first.line.english).toBe('Line zero.')
+          // Half an event: the scanner waits for the end of the line.
+          const event = sseEvent(text.slice(cut0 + 1, cut1 + 1))
+          body.push(event.slice(0, 40))
+          body.push(event.slice(40))
+          const second = yield* Queue.take(got)
+          expect(second.index).toBe(1)
+          expect(second.line.english).toBe('She said "hi" {softly}.')
+          // The body is still open: line 2 has not been sent.
+          expect(yield* Queue.size(got)).toBe(0)
+          body.push(sseEvent(text.slice(cut1 + 1)) + 'data: [DONE]\n\n')
+          body.close()
+          yield* Fiber.join(fiber)
+          const third = yield* Queue.take(got)
+          expect(third.index).toBe(2)
+          expect(third.line.english).toBe('Line two.')
+          // One streamed request, in JSON mode, with the stream flag; no rewrite was needed.
+          expect(fake.requests).toHaveLength(1)
+          const req = JSON.parse(fake.requests[0]?.body ?? '{}')
+          expect(req.stream).toBe(true)
+          expect(req.response_format).toEqual({ type: 'json_object' })
+          expect(req.model).toBe('gemini-3.6-flash')
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    'rewrites a malformed line singly, with the checked lines before it as history',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          // Line 1 is cut off: it is not JSON, so it is rewritten with the line prompt.
+          const text = `{"lines":[${JSON.stringify(line0)},{"chunks":[[{"text":"雨"}],"english":}},${JSON.stringify(line2)}]}`
+          fake.reply({ status: 200, body: sseBody([text.slice(0, 50), text.slice(50)]) })
+          fake.chat(JSON.stringify({ ...lineJSON, english: 'Rewritten.' }))
+          const writer = yield* Writer
+          const entries = yield* Stream.runCollect(writer.scriptStream(gemini, plan, players))
+          // Lines 0 and 2 arrive from the stream; line 1 arrives when its rewrite is done.
+          expect(entries.map((e) => e.index)).toEqual([0, 2, 1])
+          expect(englishOf(entries)).toEqual(['Line zero.', 'Line two.', 'Rewritten.'])
+          expect(fake.requests).toHaveLength(2)
+          const rewrite = JSON.parse(fake.requests[1]?.body ?? '{}')
+          // The rewrite is a plain chat call, not streamed.
+          expect('stream' in rewrite).toBe(false)
+          const prompt: string = rewrite.messages[0].content
+          expect(prompt).toContain('This beat: b1')
+          // History is the checked lines before line 1 only.
+          expect(prompt).toContain('(Line zero.)')
+          expect(prompt).not.toContain('Line two.')
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    'keeps the lines that arrived when the stream fails, and writes the rest singly',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          const text = `{"lines":[${JSON.stringify(line0)},`
+          const body =
+            sseEvent(text) + `data: ${JSON.stringify({ error: { message: 'overloaded' } })}\n\n`
+          fake.reply({ status: 200, body })
+          fake.chat(JSON.stringify(line1))
+          fake.chat(JSON.stringify(line2))
+          const writer = yield* Writer
+          const entries = yield* Stream.runCollect(writer.scriptStream(gemini, plan, players))
+          expect(entries[0]?.index).toBe(0)
+          expect(entries[0]?.line.english).toBe('Line zero.')
+          expect(entries.map((e) => e.index).toSorted((a, b) => a - b)).toEqual([0, 1, 2])
+          // A line arrived, so there is no second script attempt: 1 stream + 2 single lines.
+          expect(fake.requests).toHaveLength(3)
+          expect(JSON.parse(fake.requests[0]?.body ?? '{}').stream).toBe(true)
+          expect('stream' in JSON.parse(fake.requests[1]?.body ?? '{}')).toBe(false)
+          expect('stream' in JSON.parse(fake.requests[2]?.body ?? '{}')).toBe(false)
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    'falls back to single lines when the provider answers without streaming',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          // Both script attempts get a whole chat completion instead of SSE: no `data:` line, so
+          // each attempt fails with an empty response and every line is written on its own.
+          const script = JSON.stringify({ lines: [line0, line1, line2] })
+          fake.chat(script)
+          fake.chat(script)
+          fake.chat(JSON.stringify(line0))
+          fake.chat(JSON.stringify(line0))
+          fake.chat(JSON.stringify(line0))
+          const writer = yield* Writer
+          const entries = yield* Stream.runCollect(
+            writer.scriptStream({ gemini: 'g-key', models: 'm1,m2' }, plan, players),
+          )
+          expect(entries.map((e) => e.index).toSorted((a, b) => a - b)).toEqual([0, 1, 2])
+          expect(englishOf(entries)).toEqual(['Line zero.', 'Line zero.', 'Line zero.'])
+          expect(fake.requests).toHaveLength(5)
+          const bodies = fake.requests.map((r) => JSON.parse(r.body))
+          // The two script attempts are streamed and rotate through the model list.
+          expect(bodies.slice(0, 2).map((b) => [b.stream, b.model])).toEqual([
+            [true, 'm1'],
+            [true, 'm2'],
+          ])
+          expect(bodies.slice(2).every((b) => !('stream' in b))).toBe(true)
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    'asks again without JSON mode when the stream request is rejected with 400',
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          fake.status(400, 'response_format is not supported')
+          fake.reply({
+            status: 200,
+            body: sseBody([JSON.stringify({ lines: [line0, line1, line2] })]),
+          })
+          const writer = yield* Writer
+          const entries = yield* Stream.runCollect(
+            writer.scriptStream({ ...gemini, model: 'plain' }, plan, players),
+          )
+          expect(entries.map((e) => e.index)).toEqual([0, 1, 2])
+          expect(fake.requests).toHaveLength(2)
+          const [first, second] = fake.requests.map((r) => JSON.parse(r.body))
+          expect(first.response_format).toEqual({ type: 'json_object' })
+          expect(first.stream).toBe(true)
+          expect('response_format' in second).toBe(false)
+          expect(second.stream).toBe(true)
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))('plays the offline mock lines without a key', (it) => {
+    it.effect('runs', () =>
+      Effect.gen(function* () {
+        const writer = yield* Writer
+        const entries = yield* Stream.runCollect(writer.scriptStream({}, plan, players))
+        expect(entries.map((e) => e.index)).toEqual([0, 1, 2])
+        expect(englishOf(entries)).toEqual([0, 1, 2].map((i) => mockLine(i).english))
+        expect(fake.requests).toHaveLength(0)
+      }),
+    )
+  })
 })

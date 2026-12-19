@@ -1,7 +1,7 @@
 import { Context, Effect, Result } from 'effect'
-import { parseUnknown } from './template.ts'
+import { parseUnknown } from '../prompts/template.ts'
 import { HttpClient, HttpClientRequest } from 'effect/http'
-import { NoAudioError, NoSpeechKeyError, SpeechError } from './errors.ts'
+import { NoAudioError, NoSpeechKeyError, SpeechError } from '../errors.ts'
 import { base64 } from './gemini.ts'
 
 /**

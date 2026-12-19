@@ -45,7 +45,7 @@ export {
   wavSecs,
   type DrillClip,
   type DrillRun,
-} from './drill.ts'
+} from './drill/drill.ts'
 export {
   ApiError,
   ChatError,
@@ -69,7 +69,7 @@ export {
   parseJSON,
   type GeminiPart,
   type ThinkingLevel,
-} from './gemini.ts'
+} from './speech/gemini.ts'
 export {
   BLANK,
   checkChoice,
@@ -81,7 +81,7 @@ export {
   joinJa,
   poolID,
   type CheckedExercise,
-} from './grammar.ts'
+} from './story/grammar.ts'
 export { describe, LanguageModel } from './language-model.ts'
 export {
   checkLine,
@@ -102,7 +102,7 @@ export {
   type CheckedLine,
   type CheckedPlan,
   type Pos,
-} from './model.ts'
+} from './story/model.ts'
 export { STORY_MODELS, storyModels, type StoryModel, type StoryProvider } from './models.ts'
 export {
   kana as kanaOfLine,
@@ -111,9 +111,14 @@ export {
   mockLine,
   mockPlan,
   type MockPlayer,
-} from './mock.ts'
-export { chunkText, hasHan, hasHiragana, isHan, isKana, parseNotation } from './notation.ts'
-export { type DrillGradeClip, type PromptPlayer, type ScriptLine, type TLine } from './prompts.ts'
+} from './story/mock.ts'
+export { chunkText, hasHan, hasHiragana, isHan, isKana, parseNotation } from './story/notation.ts'
+export {
+  type DrillGradeClip,
+  type PromptPlayer,
+  type ScriptLine,
+  type TLine,
+} from './prompts/prompts.ts'
 export {
   DEFAULT_FISH_VOICE,
   FISH_TTS_URL,
@@ -128,8 +133,8 @@ export {
   voiceConfig,
   wavFile,
   type SpeechSettings,
-} from './speech.ts'
-export { renderTemplate, TemplateError, type TemplateData } from './template.ts'
+} from './speech/speech.ts'
+export { renderTemplate, TemplateError, type TemplateData } from './prompts/template.ts'
 export {
   checkAnnotation,
   extractJSON,
@@ -137,5 +142,6 @@ export {
   Writer,
   type AnnotationDraft,
   type PlayerInfo,
+  type ScriptEntry,
   type WriterFailure,
-} from './writer.ts'
+} from './story/writer.ts'

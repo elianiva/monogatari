@@ -8,8 +8,8 @@ import {
   drillSecs,
   reproSecs,
   wavSecs,
-} from '../src/drill.ts'
-import { Gemini, judgePronunciation } from '../src/gemini.ts'
+} from '../src/drill/drill.ts'
+import { Gemini, judgePronunciation } from '../src/speech/gemini.ts'
 import {
   Speech,
   fishBody,
@@ -18,7 +18,7 @@ import {
   usesFish,
   voiceConfig,
   wavFile,
-} from '../src/speech.ts'
+} from '../src/speech/speech.ts'
 import { makeFakeHttp, drillsLayer, geminiLayer, speechLayer } from './harness.ts'
 
 const line = {

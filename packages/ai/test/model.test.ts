@@ -14,8 +14,8 @@ import {
   nLinesFor,
   sentence,
   splitLv,
-} from '../src/model.ts'
-import { chunkText, hasHan, isHan, isKana, parseNotation } from '../src/notation.ts'
+} from '../src/story/model.ts'
+import { chunkText, hasHan, isHan, isKana, parseNotation } from '../src/story/notation.ts'
 import {
   BLANK,
   checkChoice,
@@ -25,9 +25,9 @@ import {
   exerciseId,
   fillBlank,
   joinJa,
-} from '../src/grammar.ts'
-import { checkAnnotation } from '../src/writer.ts'
-import { kana } from '../src/gemini.ts'
+} from '../src/story/grammar.ts'
+import { checkAnnotation } from '../src/story/writer.ts'
+import { kana } from '../src/speech/gemini.ts'
 
 describe('parseNotation', () => {
   it('puts furigana on the kanji run only', () => {

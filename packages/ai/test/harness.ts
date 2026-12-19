@@ -1,10 +1,10 @@
 import { Effect, Layer } from 'effect'
 import { HttpClient, HttpClientError, HttpClientResponse } from 'effect/http'
-import { Drills } from '../src/drill.ts'
-import { Gemini } from '../src/gemini.ts'
+import { Drills } from '../src/drill/drill.ts'
+import { Gemini } from '../src/speech/gemini.ts'
 import { LanguageModel } from '../src/language-model.ts'
-import { Speech } from '../src/speech.ts'
-import { Writer } from '../src/writer.ts'
+import { Speech } from '../src/speech/speech.ts'
+import { Writer } from '../src/story/writer.ts'
 
 /**
  * Test support: a fake HttpClient that answers from a scripted list of
@@ -22,6 +22,7 @@ export type FakeReply =
   | { readonly status: number; readonly body: string }
   | { readonly status: number; readonly bytes: Uint8Array; readonly contentType?: string }
   | { readonly fail: string }
+  | { readonly status: number; readonly stream: ReadableStream<Uint8Array> }
 
 export type FakeHttp = {
   readonly requests: Array<RecordedRequest>
@@ -77,6 +78,13 @@ export const fakeHttpLayer = (fake: FakeHttp): Layer.Layer<HttpClient.HttpClient
             }),
           )
         }
+        if ('stream' in reply) {
+          const response = new Response(reply.stream, {
+            status: reply.status,
+            headers: { 'content-type': 'text/event-stream' },
+          })
+          return Effect.succeed(HttpClientResponse.fromWeb(request, response))
+        }
         if ('bytes' in reply) {
           const response = new Response(new Uint8Array(reply.bytes).buffer, {
             status: reply.status,
@@ -90,6 +98,31 @@ export const fakeHttpLayer = (fake: FakeHttp): Layer.Layer<HttpClient.HttpClient
       }),
     ),
   )
+
+/** A streamed reply whose body stays open until the test closes it, so a test can see what arrives first. */
+export type OpenStream = {
+  readonly reply: FakeReply
+  /** Sends more of the body. */
+  readonly push: (text: string) => void
+  /** Ends the body. */
+  readonly close: () => void
+}
+
+export const openStream = (status = 200): OpenStream => {
+  const encoder = new TextEncoder()
+  // The constructor runs `start` at once, so the controller is set before anyone pushes.
+  const held: { controller?: ReadableStreamDefaultController<Uint8Array> } = {}
+  const stream = new ReadableStream<Uint8Array>({
+    start: (c) => {
+      held.controller = c
+    },
+  })
+  return {
+    reply: { status, stream },
+    push: (text) => held.controller?.enqueue(encoder.encode(text)),
+    close: () => held.controller?.close(),
+  }
+}
 
 /** The text of a recorded request body, for tests to parse. */
 export const bodyText = (body: unknown): string => {

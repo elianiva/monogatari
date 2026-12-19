@@ -12,8 +12,8 @@ import {
 } from '../src/adapters.ts'
 import { UnknownProviderError } from '../src/errors.ts'
 import { storyModels } from '../src/models.ts'
-import { renderTemplate } from '../src/template.ts'
-import { PLAN_TXT } from '../src/prompt-text.ts'
+import { renderTemplate } from '../src/prompts/template.ts'
+import { PLAN_TXT } from '../src/prompts/prompt-text.ts'
 
 const settings = (s: Partial<WriterSettings>): WriterSettings => s
 

@@ -1,9 +1,9 @@
 import { Context, Effect, Result, Schema } from 'effect'
 import { DrillGrade, type DrillItem, type DrillKind, type DrillKindId } from '@monogatari/rpc/speak'
-import { GeminiError } from './errors.ts'
-import { type GeminiPart, Gemini, base64 } from './gemini.ts'
-import { levelDesc, splitLv } from './model.ts'
-import { drillGradePrompt, drillPromptPrompt } from './prompts.ts'
+import { GeminiError } from '../errors.ts'
+import { type GeminiPart, Gemini, base64 } from '../speech/gemini.ts'
+import { levelDesc, splitLv } from '../story/model.ts'
+import { drillGradePrompt, drillPromptPrompt } from '../prompts/prompts.ts'
 
 /**
  * Speaking drills: prompt generation and strict grading on Gemini 4 Hydrogen.
@@ -141,8 +141,14 @@ const gradeSchema = Schema.Struct({
   next: Schema.String,
 })
 
-const decodeItems = Schema.decodeUnknownResult(itemsSchema)
-const decodeGrade = Schema.decodeUnknownResult(gradeSchema)
+const errorMessage = (e: Schema.SchemaError): string => e.message
+const decodeItems = (raw: unknown) =>
+  Result.mapError(Schema.decodeUnknownResult(itemsSchema)(raw), errorMessage)
+const decodeGrade = (raw: unknown) =>
+  Result.mapError(Schema.decodeUnknownResult(gradeSchema)(raw), errorMessage)
+/** The prompts the model wrote that are not blank. */
+const spokenItems = <A extends { readonly prompt: string }>(items: ReadonlyArray<A>): Array<A> =>
+  items.filter((it) => it.prompt.trim() !== '')
 
 /** One recorded clip of a drill, as the grader needs it. */
 export type DrillClip = {
@@ -186,17 +192,11 @@ export class Drills extends Context.Service<
         const n = drillPromptCount(kind)
         const prompt = drillPromptPrompt({ kind, level: lv, pos, desc: levelDesc[lv] ?? '', n })
         if (typeof prompt !== 'string') return yield* new GeminiError({ message: prompt.message })
-        const out = yield* gemini.ask(
-          key,
-          [{ text: prompt }],
-          'low',
-          (raw) => Result.mapError(decodeItems(raw), (e) => e.message),
-          (o) => {
-            const items = o.items.filter((it) => it.prompt.trim() !== '')
-            return items.length < n ? `got ${items.length} prompts, want ${n}` : null
-          },
-        )
-        return out.items.filter((it) => it.prompt.trim() !== '').slice(0, n)
+        const out = yield* gemini.ask(key, [{ text: prompt }], 'low', decodeItems, (o) => {
+          const items = spokenItems(o.items)
+          return items.length < n ? `got ${items.length} prompts, want ${n}` : null
+        })
+        return spokenItems(out.items).slice(0, n)
       },
     )
 
@@ -232,13 +232,8 @@ export class Drills extends Context.Service<
         parts.push({ text: `Clip ${i + 1}:` })
         parts.push({ inlineData: { mimeType: 'audio/wav', data: base64(clip.wav) } })
       })
-      const gr = yield* gemini.ask(
-        key,
-        parts,
-        'medium',
-        (raw) => Result.mapError(decodeGrade(raw), (e) => e.message),
-        (g) =>
-          g.verdict.trim() === '' || g.answers.length !== run.clips.length ? 'invalid grade' : null,
+      const gr = yield* gemini.ask(key, parts, 'medium', decodeGrade, (g) =>
+        g.verdict.trim() === '' || g.answers.length !== run.clips.length ? 'invalid grade' : null,
       )
       const score = clamp(Math.round(gr.score), 0, 100)
       const ten = (v: number): number => clamp(Math.round(v), 0, 10)

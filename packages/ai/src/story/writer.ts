@@ -1,5 +1,5 @@
-import { Context, Effect, Result, Schema } from 'effect'
-import { parseUnknown } from './template.ts'
+import { type Cause, Context, Effect, FiberSet, Queue, Result, Schema, Stream } from 'effect'
+import { parseUnknown } from '../prompts/template.ts'
 import type {
   Exercise,
   GrammarPoint,
@@ -8,10 +8,10 @@ import type {
   ReadingSentence,
   Verdict,
 } from '@monogatari/rpc/content'
-import { modelsFor, pickAdapter, type WriterSettings } from './adapters.ts'
-import { GenerateError } from './errors.ts'
+import { modelsFor, pickAdapter, type WriterSettings } from '../adapters.ts'
+import { GenerateError } from '../errors.ts'
 import { checkChoice, checkWrite, checkNotation } from './grammar.ts'
-import { LanguageModel, describe } from './language-model.ts'
+import { LanguageModel, describe } from '../language-model.ts'
 import { checkPlan, chunkRange, identity, levelDesc, lineErr, sentence } from './model.ts'
 import { mockAnnotation, mockExercises, mockLine, mockPlan, type MockPlayer } from './mock.ts'
 import { chunkText, hasHan } from './notation.ts'
@@ -25,9 +25,10 @@ import {
   linePrompt,
   planPrompt,
   type PromptPlayer,
+  type ScriptLine,
   scriptPrompt,
   type TLine,
-} from './prompts.ts'
+} from '../prompts/prompts.ts'
 
 /**
  * The story writer: plans, lines, reading annotations, and grammar exercises,
@@ -276,6 +277,112 @@ const checkedChoiceItems = (
     return checked.ok ? [{ ...checked.exercise, level }] : []
   })
 
+/** One accepted order of a line's chunks, as the judge prompt shows it. */
+const orderText = (d: LineData, o: ReadonlyArray<number>): string =>
+  o.map((i) => chunkText(d.chunks[i] ?? [])).join(' | ')
+
+/** A line of the script, emitted by its line-plan index. */
+export type ScriptEntry = { readonly index: number; readonly line: LineData }
+
+/** The state of one `scriptStream` run, shared by the fibers that settle its lines. */
+type ScriptRun = {
+  readonly settings: WriterSettings
+  readonly plan: Plan
+  readonly players: ReadonlyArray<PlayerInfo>
+  readonly solo: boolean
+  readonly queue: Queue.Queue<ScriptEntry, GenerateError | Cause.Done>
+  /** Lines that passed the structural checks, as they arrive from the stream. */
+  readonly valid: Array<LineData | null>
+  readonly fibers: FiberSet.FiberSet<void, never>
+  /** How many objects the stream has given so far. */
+  seen: number
+}
+
+/** The JLPT level of the player who speaks line i. */
+const levelOfLine = (run: ScriptRun, i: number): string =>
+  jlptOf(run.players[run.plan.linePlan[i]?.player ?? 0]?.level ?? 'N5')
+
+/** The checked streamed lines before line i, which a rewrite of line i follows. */
+const historyBefore = (run: ScriptRun, i: number): Array<TLine> => {
+  const hist: Array<TLine> = []
+  for (let j = 0; j < i; j++) {
+    const v = run.valid[j]
+    if (v === null || v === undefined) continue
+    hist.push({
+      name: run.plan.characters[run.plan.linePlan[j]?.player ?? 0]?.name ?? '',
+      jp: sentence(v, identity(v.chunks.length)),
+      en: v.english,
+    })
+  }
+  return hist
+}
+
+/** The script prompt's view of each planned line. */
+const scriptLines = (plan: Plan, players: ReadonlyArray<PlayerInfo>): Array<ScriptLine> =>
+  plan.linePlan.map((lp, i) => {
+    const pl = players[lp.player]
+    const level = jlptOf(pl?.level ?? 'N5')
+    const rng = chunkRange[level] ?? [3, 11]
+    return {
+      index: i,
+      minChunks: rng[0],
+      maxChunks: rng[1],
+      name: plan.characters[lp.player]?.name ?? '',
+      level,
+      pos: pl?.pos ?? 'lower',
+      levelDesc: pl?.levelDesc ?? '',
+      beat: lp.beat,
+      gram: lp.grammar,
+    }
+  })
+
+/** One streamed object as JSON, or the error when it does not parse. */
+const parseObject = (raw: string): Result.Result<unknown, string> =>
+  Result.mapError(
+    Result.try(() => parseUnknown(raw)),
+    () => 'invalid JSON',
+  )
+
+/**
+ * Pulls the objects out of the first JSON array in a stream of text, each as
+ * soon as it closes, like the Go objSplit. Each call feeds the next piece and
+ * returns the objects it completed.
+ */
+const objectSplitter = (): ((s: string) => Array<string>) => {
+  let inArr = false
+  let inStr = false
+  let esc = false
+  let depth = 0
+  let cur = ''
+  return (s) => {
+    const out: Array<string> = []
+    for (const c of s) {
+      if (!inArr) {
+        inArr = c === '['
+        continue
+      }
+      if (depth === 0 && c !== '{') continue
+      cur += c
+      if (inStr) {
+        if (esc) esc = false
+        else if (c === '\\') esc = true
+        else if (c === '"') inStr = false
+      } else if (c === '"') {
+        inStr = true
+      } else if (c === '{') {
+        depth++
+      } else if (c === '}') {
+        depth--
+        if (depth === 0) {
+          out.push(cur)
+          cur = ''
+        }
+      }
+    }
+    return out
+  }
+}
+
 const checkedLine = (d: LineData, level: string): LineData => {
   const checked = lineErr(d, level)
   return checked.ok ? checked.line : d
@@ -299,9 +406,21 @@ export class Writer extends Context.Service<
       history: ReadonlyArray<TLine>,
     ) => Effect.Effect<LineData, WriterFailure>
     /**
-     * Writes the whole script as a list of lines, each checked and judged like
-     * `line`. Lines that are missing or rejected are rewritten one at a time.
-     * The result has one entry per plan line; a null entry could not be written.
+     * Writes the whole script in one streamed call, so it reads as one scene, as
+     * the Go genScript does. Each line is emitted by its line-plan index as soon
+     * as it is parsed, checked, and (with `judge` on) judged. Lines that are bad
+     * or missing are rewritten one at a time, with the checked streamed lines
+     * before them as history, and emitted when they are done. A line that
+     * cannot be written is not emitted, so the stream ends with fewer entries.
+     */
+    readonly scriptStream: (
+      settings: WriterSettings,
+      plan: Plan,
+      players: ReadonlyArray<PlayerInfo>,
+    ) => Stream.Stream<ScriptEntry, WriterFailure>
+    /**
+     * Collects `scriptStream` into one entry per plan line; a null entry could
+     * not be written.
      */
     readonly script: (
       settings: WriterSettings,
@@ -351,9 +470,7 @@ export class Writer extends Context.Service<
       solo: boolean,
     ): Effect.fn.Return<LineData, GenerateError> {
       if (settings.judge !== true || offline(settings)) return d
-      const orders = d.acceptedOrders.map((o) =>
-        o.map((i) => chunkText(d.chunks[i] ?? [])).join(' | '),
-      )
+      const orders = d.acceptedOrders.map((o) => orderText(d, o))
       const prompt = judgePrompt({
         level,
         sentence: sentence(d, identity(d.chunks.length)),
@@ -497,114 +614,118 @@ export class Writer extends Context.Service<
       },
     )
 
-    const script: Writer['Service']['script'] = Effect.fn('Writer.script')(
-      function* (settings, planValue, players) {
-        const n = planValue.linePlan.length
-        if (offline(settings)) return Array.from({ length: n }, (_, i) => mockLine(i))
-        const solo = players.length === 1
-        const lines = planValue.linePlan.map((lp, i) => {
-          const pl = players[lp.player]
-          const level = jlptOf(pl?.level ?? 'N5')
-          const rng = chunkRange[level] ?? [3, 11]
-          return {
-            index: i,
-            minChunks: rng[0],
-            maxChunks: rng[1],
-            name: planValue.characters[lp.player]?.name ?? '',
-            level: jlptOf(pl?.level ?? 'N5'),
-            pos: pl?.pos ?? 'lower',
-            levelDesc: pl?.levelDesc ?? '',
-            beat: lp.beat,
-            gram: lp.grammar,
-          }
-        })
-        const prompt = scriptPrompt(planValue, lines, solo)
-        const out: Array<LineData | null> = Array.from<LineData | null>({ length: n }).fill(null)
-        const levelOf = (i: number): string =>
-          jlptOf(players[planValue.linePlan[i]?.player ?? 0]?.level ?? 'N5')
-        const settle = (i: number, d: LineData | null): Effect.Effect<void> =>
-          Effect.gen(function* () {
-            if (d !== null) {
-              const judged = yield* judgeLine(settings, d, levelOf(i), solo).pipe(Effect.result)
-              if (Result.isSuccess(judged)) {
-                out[i] = judged.success
-                return
-              }
-              yield* Effect.logWarning(`line ${i} rejected: ${judged.failure.message}`)
-            }
-            const hist: Array<TLine> = []
-            for (let j = 0; j < i; j++) {
-              const v = out[j]
-              if (v !== null && v !== undefined) {
-                hist.push({
-                  name: planValue.characters[planValue.linePlan[j]?.player ?? 0]?.name ?? '',
-                  jp: sentence(v, identity(v.chunks.length)),
-                  en: v.english,
-                })
-              }
-            }
-            const written = yield* genLine(settings, planValue, players, i, hist).pipe(
+    /** Rewrites line i on its own unless the streamed line d passes the judge, then emits it. */
+    const settle = Effect.fnUntraced(function* (
+      run: ScriptRun,
+      i: number,
+      d: LineData | null,
+    ): Effect.fn.Return<void> {
+      if (d !== null) {
+        const judged = yield* judgeLine(run.settings, d, levelOfLine(run, i), run.solo).pipe(
+          Effect.result,
+        )
+        if (Result.isSuccess(judged)) {
+          yield* Queue.offer(run.queue, { index: i, line: judged.success })
+          return
+        }
+        yield* Effect.logWarning(`line ${i} rejected: ${judged.failure.message}`)
+      }
+      const hist = historyBefore(run, i)
+      const written = yield* genLine(run.settings, run.plan, run.players, i, hist).pipe(
+        Effect.result,
+      )
+      if (Result.isFailure(written)) {
+        yield* Effect.logWarning(`line ${i} failed: ${written.failure.message}`)
+        return
+      }
+      yield* Queue.offer(run.queue, { index: i, line: written.success })
+    })
+
+    /** Takes the next object of the streamed script: checks it, and settles its line in its own fiber. */
+    const takeObject = Effect.fnUntraced(function* (run: ScriptRun, raw: string) {
+      const i = run.seen
+      run.seen++
+      if (i >= run.plan.linePlan.length) return
+      const decoded = Result.flatMap(parseObject(raw), decodeResult(lineDataSchema))
+      if (Result.isFailure(decoded)) {
+        yield* Effect.logWarning(`line ${i} rejected: invalid JSON`)
+        yield* FiberSet.run(run.fibers, settle(run, i, null))
+        return
+      }
+      const checked = lineErr(decoded.success, levelOfLine(run, i))
+      if (!checked.ok) {
+        yield* Effect.logWarning(`line ${i} rejected: ${checked.error}`)
+        yield* FiberSet.run(run.fibers, settle(run, i, null))
+        return
+      }
+      run.valid[i] = checked.line
+      yield* FiberSet.run(run.fibers, settle(run, i, checked.line))
+    })
+
+    const writeScript = Effect.fn('Writer.scriptStream')(function* (
+      settings: WriterSettings,
+      planValue: Plan,
+      players: ReadonlyArray<PlayerInfo>,
+      queue: Queue.Queue<ScriptEntry, GenerateError | Cause.Done>,
+    ) {
+      const n = planValue.linePlan.length
+      if (offline(settings)) {
+        for (let i = 0; i < n; i++) yield* Queue.offer(queue, { index: i, line: mockLine(i) })
+        yield* Queue.end(queue)
+        return
+      }
+      const solo = players.length === 1
+      const prompt = scriptPrompt(planValue, scriptLines(planValue, players), solo)
+      const run: ScriptRun = {
+        settings,
+        plan: planValue,
+        players,
+        solo,
+        queue,
+        valid: Array.from<LineData | null>({ length: n }).fill(null),
+        fibers: yield* FiberSet.make<void, never>(),
+        seen: 0,
+      }
+      const adapter = pickAdapter(settings)
+      const models = adapter === null ? [] : modelsFor(adapter, settings)
+      if (typeof prompt === 'string' && models.length > 0) {
+        for (let attempt = 0; attempt < 2 && run.seen === 0; attempt++) {
+          const model = models[attempt % models.length] ?? ''
+          const split = objectSplitter()
+          const streamed = yield* llm
+            .chatStream(settings, model, [{ role: 'user', content: prompt }], true)
+            .pipe(
+              Stream.map(split),
+              Stream.flattenIterable,
+              Stream.runForEach((raw) => takeObject(run, raw)),
               Effect.result,
             )
-            if (Result.isFailure(written)) {
-              yield* Effect.logWarning(`line ${i} failed: ${written.failure.message}`)
-              out[i] = null
-              return
-            }
-            out[i] = written.success
-          })
-        // Lines that passed the structural checks, as they arrive from the stream.
-        const valid: Array<LineData | null> = Array.from<LineData | null>({ length: n }).fill(null)
-        const jobs: Array<Effect.Effect<void>> = []
-        let seen = 0
-        const adapter = pickAdapter(settings)
-        const models = adapter === null ? [] : modelsFor(adapter, settings)
-        if (typeof prompt === 'string' && models.length > 0) {
-          for (let attempt = 0; attempt < 2 && seen === 0; attempt++) {
-            const model = models[attempt % models.length] ?? ''
-            const reply = yield* llm
-              .chat(settings, model, [{ role: 'user', content: prompt }], true)
-              .pipe(Effect.result)
-            if (Result.isFailure(reply)) {
-              yield* Effect.logWarning(
-                `script attempt ${attempt + 1} (${model}): ${describe(reply.failure)}`,
-              )
-              continue
-            }
-            const parsed = parseJSON(reply.success)
-            if (Result.isFailure(parsed)) continue
-            const root = parsed.success
-            const entries: ReadonlyArray<unknown> = Array.isArray(root)
-              ? root
-              : typeof root === 'object' &&
-                  root !== null &&
-                  'lines' in root &&
-                  Array.isArray(root.lines)
-                ? root.lines
-                : []
-            for (const entry of entries) {
-              const i = seen
-              seen++
-              if (i >= n) continue
-              const decoded = Schema.decodeUnknownResult(lineDataSchema)(entry)
-              if (Result.isFailure(decoded)) {
-                yield* Effect.logWarning(`line ${i} rejected: invalid JSON`)
-                jobs.push(settle(i, null))
-                continue
-              }
-              const checked = lineErr(decoded.success, levelOf(i))
-              if (!checked.ok) {
-                yield* Effect.logWarning(`line ${i} rejected: ${checked.error}`)
-                jobs.push(settle(i, null))
-                continue
-              }
-              valid[i] = checked.line
-              jobs.push(settle(i, checked.line))
-            }
+          if (Result.isFailure(streamed)) {
+            yield* Effect.logWarning(
+              `script attempt ${attempt + 1} (${model}): ${describe(streamed.failure)}`,
+            )
+          } else {
+            yield* Effect.logInfo(`script streamed via ${model}`)
           }
         }
-        for (let i = seen; i < n; i++) jobs.push(settle(i, null))
-        yield* Effect.forEach(jobs, (job) => job, { concurrency: 'unbounded' })
+      }
+      for (let i = run.seen; i < n; i++) yield* FiberSet.run(run.fibers, settle(run, i, null))
+      yield* FiberSet.awaitEmpty(run.fibers)
+      yield* Queue.end(queue)
+    })
+
+    const scriptStream: Writer['Service']['scriptStream'] = (settings, planValue, players) =>
+      Stream.callback<ScriptEntry, GenerateError>((queue) =>
+        writeScript(settings, planValue, players, queue),
+      )
+
+    const script: Writer['Service']['script'] = Effect.fn('Writer.script')(
+      function* (settings, planValue, players) {
+        const out: Array<LineData | null> = Array.from<LineData | null>({
+          length: planValue.linePlan.length,
+        }).fill(null)
+        const entries = yield* Stream.runCollect(scriptStream(settings, planValue, players))
+        for (const e of entries) out[e.index] = e.line
         return out
       },
     )
@@ -778,7 +899,7 @@ export class Writer extends Context.Service<
       },
     )
 
-    return Writer.of({ plan, line, script, annotate, exercises, judgeWrite })
+    return Writer.of({ plan, line, scriptStream, script, annotate, exercises, judgeWrite })
   }).pipe(Effect.withSpan('Writer.layer'))
 }
 

@@ -1,10 +1,10 @@
 import { Context, Effect, Result, Schema } from 'effect'
-import { parseUnknown } from './template.ts'
+import { parseUnknown } from '../prompts/template.ts'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import type { LineData, Pron } from '@monogatari/rpc/content'
-import { GeminiError } from './errors.ts'
-import { identity, sentence } from './model.ts'
-import { hearPrompt } from './prompts.ts'
+import { GeminiError } from '../errors.ts'
+import { identity, sentence } from '../story/model.ts'
+import { hearPrompt } from '../prompts/prompts.ts'
 
 /**
  * The Gemini generateContent client the pronunciation judge and the speaking
