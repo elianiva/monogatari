@@ -6,6 +6,7 @@ import type {
   LineData,
   Plan,
   ReadingSentence,
+  Seg,
   Verdict,
 } from '@monogatari/rpc/content'
 import { modelsFor, pickAdapter, type WriterSettings } from '../adapters.ts'
@@ -56,10 +57,21 @@ const decodeResult =
   (raw: unknown): Result.Result<A, string> =>
     Result.mapError(Schema.decodeUnknownResult(schema)(raw), errorText)
 
-const segSchema = Schema.Struct({ text: Schema.String, reading: Schema.optionalKey(Schema.String) })
-const lineDataSchema: Schema.Decoder<LineData> = Schema.Struct({
-  chunks: Schema.Array(Schema.Array(segSchema)),
-  acceptedOrders: Schema.Array(Schema.Array(Schema.Int)),
+// Each reply is decoded in the exact shape its prompt asks for (the json tags of the Go structs on
+// main), then mapped to the camelCase domain types in `@monogatari/rpc/content`.
+
+/** A segment as the prompts ask for it: `{"t": text}` for kana, `{"t": kanji, "r": reading}` for kanji. */
+const wireSeg = Schema.Struct({ t: Schema.String, r: Schema.optionalKey(Schema.String) })
+type WireSeg = typeof wireSeg.Type
+
+/** Go's Seg has `r,omitempty`, so an empty reading is the same as none. */
+const toSeg = (s: WireSeg): Seg =>
+  s.r === undefined || s.r === '' ? { text: s.t } : { text: s.t, reading: s.r }
+
+/** One line, as line.txt and each entry of script.txt ask for it (Go's LineData). */
+const wireLine = Schema.Struct({
+  chunks: Schema.Array(Schema.Array(wireSeg)),
+  accepted_orders: Schema.Array(Schema.Array(Schema.Int)),
   english: Schema.String,
   quiz: Schema.Struct({
     question: Schema.String,
@@ -68,7 +80,19 @@ const lineDataSchema: Schema.Decoder<LineData> = Schema.Struct({
     explanation: Schema.String,
   }),
 })
-const planSchema: Schema.Decoder<Plan> = Schema.Struct({
+
+const toLine = (w: typeof wireLine.Type): LineData => ({
+  chunks: w.chunks.map((c) => c.map(toSeg)),
+  acceptedOrders: w.accepted_orders,
+  english: w.english,
+  quiz: w.quiz,
+})
+
+const decodeLine = (raw: unknown): Result.Result<LineData, string> =>
+  Result.map(decodeResult(wireLine)(raw), toLine)
+
+/** The plan, as plan.txt asks for it (Go's Plan, Character, Briefing, Word, and LinePlan). */
+const wirePlan = Schema.Struct({
   scenario: Schema.Struct({
     title: Schema.String,
     setting: Schema.String,
@@ -81,14 +105,14 @@ const planSchema: Schema.Decoder<Plan> = Schema.Struct({
       name: Schema.String,
       emoji: Schema.String,
       personality: Schema.String,
-      speechStyle: Schema.String,
+      speech_style: Schema.String,
     }),
   ),
   briefings: Schema.Array(
     Schema.Struct({
       player: Schema.Int,
       reading: Schema.String,
-      readingEn: Schema.String,
+      reading_en: Schema.String,
       goal: Schema.String,
       teach: Schema.String,
       words: Schema.Array(
@@ -96,7 +120,7 @@ const planSchema: Schema.Decoder<Plan> = Schema.Struct({
       ),
     }),
   ),
-  linePlan: Schema.Array(
+  line_plan: Schema.Array(
     Schema.Struct({
       index: Schema.Int,
       player: Schema.Int,
@@ -106,12 +130,24 @@ const planSchema: Schema.Decoder<Plan> = Schema.Struct({
     }),
   ),
 })
-const annotationSchema = Schema.Struct({
+
+const toPlan = (w: typeof wirePlan.Type): Plan => ({
+  scenario: w.scenario,
+  characters: w.characters.map(({ speech_style, ...c }) => ({ ...c, speechStyle: speech_style })),
+  briefings: w.briefings.map(({ reading_en, ...b }) => ({ ...b, readingEn: reading_en })),
+  linePlan: w.line_plan,
+})
+
+const decodePlan = (raw: unknown): Result.Result<Plan, string> =>
+  Result.map(decodeResult(wirePlan)(raw), toPlan)
+
+/** A reading annotation, as annotate.txt asks for it (Go's RSentence, RWord, and RGrammar). */
+const wireAnnotation = Schema.Struct({
   sentences: Schema.Array(
     Schema.Struct({
       words: Schema.Array(
         Schema.Struct({
-          segs: Schema.Array(segSchema),
+          segs: Schema.Array(wireSeg),
           gloss: Schema.String,
           level: Schema.String,
         }),
@@ -130,6 +166,22 @@ const annotationSchema = Schema.Struct({
     }),
   ),
 })
+
+const toAnnotation = (
+  w: typeof wireAnnotation.Type,
+): { readonly sentences: ReadonlyArray<AnnotationDraft> } => ({
+  sentences: w.sentences.map((s) => ({
+    words: s.words.map((wd) => ({ ...wd, segs: wd.segs.map(toSeg) })),
+    en: s.en,
+    grammar: s.grammar,
+  })),
+})
+
+const decodeAnnotation = (raw: unknown) =>
+  Result.map(decodeResult(wireAnnotation)(raw), toAnnotation)
+
+// The grammar exercises, the verdicts, and the judges below already use the prompts' names
+// (`uses_grammar`, `answer_ok`, `bad_orders`), so their wire shape is their decoded shape.
 
 const choiceItemSchema = Schema.Struct({
   sentence: Schema.String,
@@ -256,6 +308,9 @@ export const checkAnnotation = (
   }
   return { error: null, sentences }
 }
+
+/** How the prompt lists a question that already exists: Go's `strings.TrimSpace(e.Sentence + e.Stem)`. */
+const existingText = (e: Exercise): string => (e._tag === 'Choice' ? e.sentence : e.stem).trim()
 
 /** The write exercises in a checked batch, with the vocabulary level set. */
 const checkedWriteItems = (
@@ -433,13 +488,17 @@ export class Writer extends Context.Service<
       raw: ReadonlyArray<string>,
       level: string,
     ) => Effect.Effect<ReadonlyArray<ReadingSentence>, WriterFailure>
-    /** Writes `n` grammar questions of one kind for a point, without storing them. */
+    /**
+     * Writes `n` grammar questions of one kind for a point, without storing them.
+     * `existing` are the pool's questions, shown to the model so it does not repeat them.
+     */
     readonly exercises: (
       settings: WriterSettings,
       g: GrammarPoint,
       level: string,
       kind: 'choice' | 'write',
       n: number,
+      existing?: ReadonlyArray<Exercise>,
     ) => Effect.Effect<ReadonlyArray<Exercise>, WriterFailure>
     /** Asks a model whether a written answer is right. Always returns a verdict; `checked` is false when no model answered. */
     readonly judgeWrite: (
@@ -565,16 +624,10 @@ export class Writer extends Context.Service<
         solo: ps.length === 1,
       })
       if (typeof prompt !== 'string') return yield* new GenerateError({ message: prompt.message })
-      const written = yield* llm.generate(
-        `line ${i}`,
-        settings,
-        prompt,
-        decodeResult(lineDataSchema),
-        (d) => {
-          const checked = lineErr(d, jlpt)
-          return checked.ok ? null : checked.error
-        },
-      )
+      const written = yield* llm.generate(`line ${i}`, settings, prompt, decodeLine, (d) => {
+        const checked = lineErr(d, jlpt)
+        return checked.ok ? null : checked.error
+      })
       const checked = checkedLine(written, jlpt)
       const judged = yield* judgeLine(settings, checked, jlpt, ps.length === 1).pipe(Effect.result)
       if (Result.isFailure(judged)) {
@@ -593,16 +646,10 @@ export class Writer extends Context.Service<
         const prompt = planPrompt(players, nLines)
         if (typeof prompt !== 'string') return yield* new GenerateError({ message: prompt.message })
         const n = players.length
-        const written = yield* llm.generate(
-          'plan',
-          settings,
-          prompt,
-          decodeResult(planSchema),
-          (p) => {
-            const checked = checkPlan(p, n, nLines)
-            return checked.ok ? null : checked.error
-          },
-        )
+        const written = yield* llm.generate('plan', settings, prompt, decodePlan, (p) => {
+          const checked = checkPlan(p, n, nLines)
+          return checked.ok ? null : checked.error
+        })
         const checked = checkPlan(written, n, nLines)
         return checked.ok ? checked.plan : written
       },
@@ -646,7 +693,7 @@ export class Writer extends Context.Service<
       const i = run.seen
       run.seen++
       if (i >= run.plan.linePlan.length) return
-      const decoded = Result.flatMap(parseObject(raw), decodeResult(lineDataSchema))
+      const decoded = Result.flatMap(parseObject(raw), decodeLine)
       if (Result.isFailure(decoded)) {
         yield* Effect.logWarning(`line ${i} rejected: invalid JSON`)
         yield* FiberSet.run(run.fibers, settle(run, i, null))
@@ -739,7 +786,7 @@ export class Writer extends Context.Service<
           'annotate',
           settings,
           prompt,
-          decodeResult(annotationSchema),
+          decodeAnnotation,
           (a) => checkAnnotation(a.sentences, raw).error,
         )
         return checkAnnotation(out.sentences, raw).sentences
@@ -779,50 +826,35 @@ export class Writer extends Context.Service<
       return null
     })
 
-    const exercises: Writer['Service']['exercises'] = Effect.fn('Writer.exercises')(
-      function* (settings, g, level, kind, n) {
-        if (offline(settings)) return mockExercises(kind, n)
-        const existing: Array<string> = []
-        const vocab = levelDesc[jlptOf(level)] ?? ''
-        const batch = Math.min(Math.max(n, 4), 8)
-        const prompt =
-          kind === 'write'
-            ? grammarWritePrompt({ g, n: batch, existing, vocab, vocabLevel: level })
-            : grammarChoicePrompt({ g, n: batch, existing, vocab, vocabLevel: level })
-        if (typeof prompt !== 'string') return yield* new GenerateError({ message: prompt.message })
-        const keep: Array<Exercise> = []
-        if (kind === 'write') {
-          const written = yield* llm.generate(
-            'grammar write',
-            settings,
-            prompt,
-            decodeResult(writeBatchSchema),
-            (r) => {
-              const good: Array<Exercise> = []
-              let last = 'no items'
-              for (const e of r.items) {
-                const checked = checkWrite(e)
-                if (!checked.ok) {
-                  last = checked.error
-                  continue
-                }
-                good.push({ ...checked.exercise, level })
-              }
-              return good.length === 0 ? `no usable item: ${last}` : null
-            },
-          )
-          return checkedWriteItems(written.items, level)
-        }
+    const exercises: Writer['Service']['exercises'] = Effect.fn('Writer.exercises')(function* (
+      settings,
+      g,
+      level,
+      kind,
+      n,
+      existing = [],
+    ) {
+      if (offline(settings)) return mockExercises(kind, n)
+      const seen = existing.map(existingText)
+      const vocab = levelDesc[jlptOf(level)] ?? ''
+      const batch = Math.min(Math.max(n, 4), 8)
+      const prompt =
+        kind === 'write'
+          ? grammarWritePrompt({ g, n: batch, existing: seen, vocab, vocabLevel: level })
+          : grammarChoicePrompt({ g, n: batch, existing: seen, vocab, vocabLevel: level })
+      if (typeof prompt !== 'string') return yield* new GenerateError({ message: prompt.message })
+      const keep: Array<Exercise> = []
+      if (kind === 'write') {
         const written = yield* llm.generate(
-          'grammar choice',
+          'grammar write',
           settings,
           prompt,
-          decodeResult(choiceBatchSchema),
+          decodeResult(writeBatchSchema),
           (r) => {
             const good: Array<Exercise> = []
             let last = 'no items'
             for (const e of r.items) {
-              const checked = checkChoice(e)
+              const checked = checkWrite(e)
               if (!checked.ok) {
                 last = checked.error
                 continue
@@ -832,17 +864,37 @@ export class Writer extends Context.Service<
             return good.length === 0 ? `no usable item: ${last}` : null
           },
         )
-        for (const e of checkedChoiceItems(written.items, level)) {
-          const verified = yield* verifyChoice(settings, g, e)
-          if (verified !== null) {
-            yield* Effect.logInfo(`question rejected: ${verified}`)
-            continue
+        return checkedWriteItems(written.items, level)
+      }
+      const written = yield* llm.generate(
+        'grammar choice',
+        settings,
+        prompt,
+        decodeResult(choiceBatchSchema),
+        (r) => {
+          const good: Array<Exercise> = []
+          let last = 'no items'
+          for (const e of r.items) {
+            const checked = checkChoice(e)
+            if (!checked.ok) {
+              last = checked.error
+              continue
+            }
+            good.push({ ...checked.exercise, level })
           }
-          keep.push(e)
+          return good.length === 0 ? `no usable item: ${last}` : null
+        },
+      )
+      for (const e of checkedChoiceItems(written.items, level)) {
+        const verified = yield* verifyChoice(settings, g, e)
+        if (verified !== null) {
+          yield* Effect.logInfo(`question rejected: ${verified}`)
+          continue
         }
-        return keep
-      },
-    )
+        keep.push(e)
+      }
+      return keep
+    })
 
     const judgeWrite: Writer['Service']['judgeWrite'] = Effect.fn('Writer.judgeWrite')(
       function* (settings, g, e, answer) {

@@ -12,36 +12,33 @@ const players: ReadonlyArray<PlayerInfo> = [
 ]
 const gemini = { gemini: 'g-key', model: 'gemini-3.6-flash' }
 
+// The replies below are in the exact shape plan.txt and line.txt ask for (Go's json tags).
 const planJSON = {
   scenario: { title: 'カフェ', setting: 'A café.', premise: 'Friends meet.', mood: 'calm' },
   characters: [
-    { player: 0, name: 'ハル', emoji: '', personality: 'kind', speechStyle: 'casual polite' },
-    { player: 1, name: 'ミオ', emoji: '🐼', personality: 'calm', speechStyle: 'polite' },
+    { player: 0, name: 'ハル', emoji: '', personality: 'kind', speech_style: 'casual polite' },
+    { player: 1, name: 'ミオ', emoji: '🐼', personality: 'calm', speech_style: 'polite' },
   ],
   briefings: [
     {
       player: 0,
       reading: '雨[あめ]です。',
-      readingEn: 'It rains.',
+      reading_en: 'It rains.',
       goal: 'g',
       teach: 't',
       words: [],
     },
-    { player: 1, reading: 'b', readingEn: 'b', goal: 'g', teach: 't', words: [] },
+    { player: 1, reading: 'b', reading_en: 'b', goal: 'g', teach: 't', words: [] },
   ],
-  linePlan: [
+  line_plan: [
     { index: 0, player: 0, beat: 'A rainy day begins.', grammar: 'が', mood: 'calm' },
     { index: 1, player: 1, beat: 'A friend arrives.', grammar: 'と', mood: 'weird' },
   ],
 }
 
 const lineJSON = {
-  chunks: [
-    [{ text: '今日', reading: 'きょう' }, { text: 'は' }],
-    [{ text: '雨', reading: 'あめ' }],
-    [{ text: 'です' }],
-  ],
-  acceptedOrders: [
+  chunks: [[{ t: '今日', r: 'きょう' }, { t: 'は' }], [{ t: '雨', r: 'あめ' }], [{ t: 'です' }]],
+  accepted_orders: [
     [0, 1, 2],
     [1, 0, 2],
     [0, 2, 1],
@@ -103,7 +100,7 @@ describe('Writer.plan', () => {
           // Attempt 1: HTTP 500, attempt 2: bad JSON, attempt 3: plan too short, attempt 4: good.
           fake.status(500, 'upstream down')
           fake.chat('not json')
-          fake.chat(JSON.stringify({ ...planJSON, linePlan: [planJSON.linePlan[0]] }))
+          fake.chat(JSON.stringify({ ...planJSON, line_plan: [planJSON.line_plan[0]] }))
           fake.chat(JSON.stringify(planJSON))
           const writer = yield* Writer
           const fiber = yield* Effect.forkChild(
@@ -114,6 +111,10 @@ describe('Writer.plan', () => {
           expect(plan.characters).toHaveLength(1)
           expect(plan.characters[0]?.emoji).toBe('🙂')
           expect(plan.linePlan[1]?.mood).toBe('calm')
+          // The wire's snake_case fields land in the domain's camelCase ones.
+          expect(plan.characters[0]?.speechStyle).toBe('casual polite')
+          expect(plan.briefings[0]?.readingEn).toBe('It rains.')
+          expect(plan.linePlan[0]?.beat).toBe('A rainy day begins.')
           expect(fake.requests).toHaveLength(4)
           // A picked model beats the list, so every attempt asks for it.
           const models = fake.requests.map((r) => JSON.parse(r.body).model)
@@ -203,6 +204,9 @@ describe('Writer.line', () => {
             [0, 1, 2],
             [1, 0, 2],
           ])
+          // `{t, r}` segments become `{text, reading}`; a kana segment has no reading.
+          expect(d.chunks[0]).toEqual([{ text: '今日', reading: 'きょう' }, { text: 'は' }])
+          expect(d.english).toBe('It rains today.')
           // The sentence "今日は雨です" has no final punctuation; the line's last chunk was extended with 。 by checkLine.
           const req = JSON.parse(fake.requests[0]?.body ?? '{}')
           expect(req.model).toBe('gemini-4-hydrogen')
@@ -220,7 +224,7 @@ describe('Writer.line', () => {
           fake.chat(
             JSON.stringify({
               ...lineJSON,
-              chunks: [[{ text: '雨' }], [{ text: 'が' }], [{ text: 'です' }]],
+              chunks: [[{ t: '雨' }], [{ t: 'が' }], [{ t: 'です' }]],
             }),
           )
           fake.chat(JSON.stringify(lineJSON))
@@ -310,6 +314,56 @@ describe('Writer.exercises', () => {
           expect(JSON.parse(fake.requests[1]?.body ?? '{}').messages[0].content).toContain(
             'Marked correct: 0',
           )
+        }),
+      )
+    },
+  )
+
+  layer(writerLayer(fake))(
+    "lists the pool's existing questions in the prompt so the model avoids repeats",
+    (it) => {
+      it.effect('runs', () =>
+        Effect.gen(function* () {
+          const write = {
+            stem: '宿題[しゅくだい]を',
+            task: 'Say you finished it.',
+            model: '宿題[しゅくだい]をしてしまいました。',
+            english: 'I finished my homework.',
+          }
+          const existing = [
+            {
+              _tag: 'Write' as const,
+              id: 'w1',
+              stem: '  手紙[てがみ]を ',
+              task: 't',
+              model: 'm',
+              english: 'e',
+              level: 'Low N4',
+            },
+            {
+              _tag: 'Choice' as const,
+              id: 'c1',
+              sentence: 'ケーキを全部[ぜんぶ]食[た]べて＿＿。',
+              options: ['しまった', 'しまう', 'しまい', 'しまえ'],
+              answer: 0,
+              english: 'e',
+              explanation: 'x',
+              level: 'Low N4',
+            },
+          ]
+          fake.chat(JSON.stringify({ items: [write] }))
+          fake.chat(JSON.stringify({ items: [write] }))
+          const writer = yield* Writer
+          yield* writer.exercises(gemini, g, 'Low N4', 'write', 1, existing)
+          // Go lists each one as strings.TrimSpace(e.Sentence + e.Stem), one per line.
+          const prompt: string = JSON.parse(fake.requests[0]?.body ?? '{}').messages[0].content
+          expect(prompt).toContain(
+            'Prompts that already exist. Do not repeat them:\n- 手紙[てがみ]を\n- ケーキを全部[ぜんぶ]食[た]べて＿＿。\n',
+          )
+          // With no existing questions the section is left out.
+          yield* writer.exercises(gemini, g, 'Low N4', 'write', 1)
+          const plain: string = JSON.parse(fake.requests[1]?.body ?? '{}').messages[0].content
+          expect(plain).not.toContain('already exist')
         }),
       )
     },
@@ -532,7 +586,7 @@ describe('Writer.script and Writer.annotate', () => {
           // One streamed script with both lines; the second line is structurally bad, so it is rewritten with `line`.
           const bad = {
             ...lineJSON,
-            chunks: [[{ text: '雨' }], [{ text: 'が' }], [{ text: 'です' }]],
+            chunks: [[{ t: '雨' }], [{ t: 'が' }], [{ t: 'です' }]],
           }
           fake.reply({ status: 200, body: sseBody([JSON.stringify({ lines: [lineJSON, bad] })]) })
           fake.chat(JSON.stringify(lineJSON))
@@ -584,8 +638,8 @@ describe('Writer.script and Writer.annotate', () => {
             sentences: [
               {
                 words: [
-                  { segs: [{ text: '駅', reading: 'えき' }], gloss: '', level: 'N5' },
-                  { segs: [{ text: 'で' }], gloss: '', level: '' },
+                  { segs: [{ t: '駅', r: 'えき' }], gloss: '', level: 'N5' },
+                  { segs: [{ t: 'で' }], gloss: '', level: '' },
                 ],
                 en: 'At the station.',
                 grammar: [],
@@ -596,6 +650,10 @@ describe('Writer.script and Writer.annotate', () => {
           const writer = yield* Writer
           const out = yield* writer.annotate(gemini, ['駅で'], 'N5')
           expect(out).toHaveLength(1)
+          expect(out[0]?.words.map((w) => w.segs)).toEqual([
+            [{ text: '駅', reading: 'えき' }],
+            [{ text: 'で' }],
+          ])
           expect(fake.requests).toHaveLength(1)
           expect(JSON.parse(fake.requests[0]?.body ?? '{}').messages[0].content).toContain(
             '0: 駅で',
@@ -604,7 +662,7 @@ describe('Writer.script and Writer.annotate', () => {
             sentences: [
               {
                 ...good.sentences[0],
-                words: [{ segs: [{ text: '駅', reading: 'えき' }], gloss: '', level: 'N5' }],
+                words: [{ segs: [{ t: '駅', r: 'えき' }], gloss: '', level: 'N5' }],
               },
             ],
           }
@@ -669,6 +727,7 @@ describe('Writer.scriptStream', () => {
           const first = yield* Queue.take(got)
           expect(first.index).toBe(0)
           expect(first.line.english).toBe('Line zero.')
+          expect(first.line.chunks[1]).toEqual([{ text: '雨', reading: 'あめ' }])
           // Half an event: the scanner waits for the end of the line.
           const event = sseEvent(text.slice(cut0 + 1, cut1 + 1))
           body.push(event.slice(0, 40))
@@ -701,7 +760,7 @@ describe('Writer.scriptStream', () => {
       it.effect('runs', () =>
         Effect.gen(function* () {
           // Line 1 is cut off: it is not JSON, so it is rewritten with the line prompt.
-          const text = `{"lines":[${JSON.stringify(line0)},{"chunks":[[{"text":"雨"}],"english":}},${JSON.stringify(line2)}]}`
+          const text = `{"lines":[${JSON.stringify(line0)},{"chunks":[[{"t":"雨"}],"english":}},${JSON.stringify(line2)}]}`
           fake.reply({ status: 200, body: sseBody([text.slice(0, 50), text.slice(50)]) })
           fake.chat(JSON.stringify({ ...lineJSON, english: 'Rewritten.' }))
           const writer = yield* Writer

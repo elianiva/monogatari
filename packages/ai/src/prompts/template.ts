@@ -250,12 +250,12 @@ const parse = (source: string, name: string): ReadonlyArray<Node> | TemplateErro
   return block.nodes
 }
 
-const lookup = (data: TemplateData, name: string): unknown => {
+const lookup = (data: unknown, name: string): unknown => {
   if (name === 'true') return true
   if (name === 'false') return false
   if (/^"[^"]*"$/.test(name)) return name.slice(1, -1)
   if (/^-?\d+$/.test(name)) return Number(name)
-  return Object.prototype.hasOwnProperty.call(data, name) ? data[name] : undefined
+  return isRecord(data) && Object.prototype.hasOwnProperty.call(data, name) ? data[name] : undefined
 }
 
 const truthy = (value: unknown): boolean => {
@@ -275,7 +275,8 @@ const show = (value: unknown): string => {
 }
 
 type Scope = {
-  readonly data: TemplateData
+  /** The dot: the template data, or the current item inside a range, which may be a string. */
+  readonly data: unknown
   readonly vars: Readonly<Record<string, unknown>>
 }
 
@@ -360,7 +361,7 @@ const renderNodes = (nodes: ReadonlyArray<Node>, scope: Scope): string => {
           }
           // Inside a range the dot is the item, while $ still reaches the outer data.
           const itemScope: Scope = {
-            data: isRecord(item) ? item : scope.data,
+            data: item,
             vars: { ...vars, $: scope.data },
           }
           out += renderNodes(node.body, itemScope)
