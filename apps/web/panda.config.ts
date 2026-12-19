@@ -45,8 +45,25 @@ export default defineConfig({
       letterSpacing: '0.05em',
     },
     '::selection': { bg: 'pink.soft' },
-    ':focus-visible': { outline: '3px solid', outlineColor: 'blue.DEFAULT', outlineOffset: '3px' },
+    ':focus-visible': { outline: '3px solid', outlineColor: 'blue', outlineOffset: '3px' },
     '*, *::before, *::after': { boxSizing: 'border-box' },
+    // Cel shading, shared by every raised part. One light from the top: a
+    // raised part is one solid with its top face, a side face of color --side
+    // below it, and one outline around both. Each part sets --d0 and --side
+    // and uses box-shadow: var(--sit).
+    ':root': {
+      '--ease': 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+      '--gloss': 'rgb(255 255 255 / 0.75)',
+    },
+    '*': {
+      '--ow': '2.5px',
+      '--d': 'var(--d0, 5px)',
+      '--side': '#e4d0de',
+      '--ol': 'color-mix(in srgb, var(--side) 35%, #2b1b3a)',
+      '--sit':
+        '0 var(--d) 0 0 var(--side), 0 0 0 var(--ow) var(--ol), 0 var(--d) 0 var(--ow) var(--ol)',
+      '--shade': 'color-mix(in oklab, var(--c, #fff) 45%, var(--side))',
+    },
   },
   theme: {
     extend: {

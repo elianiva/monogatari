@@ -22,7 +22,7 @@ class SignOut extends Command.Service<SignOut>()('home/SignOut', {
       return () =>
         session.signOut.pipe(
           Effect.as(HomeMessage.SignedOut()),
-          Effect.catch(() => Effect.succeed(HomeMessage.FailedSignOut())),
+          Effect.orElseSucceed(() => HomeMessage.FailedSignOut()),
         )
     }),
   )

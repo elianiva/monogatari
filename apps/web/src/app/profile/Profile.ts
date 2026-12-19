@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { AsyncResult } from 'effect/reactivity'
 import { Command, Component, UiSchema } from 'effect/ui'
 import { Html } from 'effect/ui/html'
@@ -13,6 +13,7 @@ export const ProfileMessage = UiSchema.TaggedEnum({
   UpdatedLevel: { value: Schema.String },
   UpdatedGoals: { value: Schema.String },
   SubmittedForm: {},
+  Loaded: { profile: ProfileResult },
   SucceededSave: { profile: ProfileResult },
   FailedSave: { message: Schema.String },
   ClickedDelete: {},
@@ -94,12 +95,9 @@ export const ProfilePage = Html.component({
     admin: Schema.Boolean,
   }),
   model: Schema.Struct({
-    name: Schema.String,
-    reading: Schema.String,
-    level: Schema.String,
-    goals: Schema.String,
+    /** The profile as loaded, edited in place by the form. */
+    draft: Schema.NullOr(ProfileResult),
     error: Schema.String,
-    loaded: Schema.NullOr(ProfileResult),
   }),
   message: ProfileMessage,
   events: ProfileEvents,
@@ -107,44 +105,65 @@ export const ProfilePage = Html.component({
     profile: {
       query: GetProfile,
       args: ({ props }) => (props.id === undefined ? {} : { id: props.id }),
+      // The first load fills the form; later refetches keep what the user typed.
+      onChange: (result) => {
+        const value = AsyncResult.value(result)
+        return Option.isSome(value) ? ProfileMessage.Loaded({ profile: value.value }) : undefined
+      },
     },
   },
 }).make({
-  init: () => ({ name: '', reading: '', level: '', goals: '', error: '', loaded: null }),
+  init: () => ({ draft: null, error: '' }),
   update: {
-    UpdatedName: ($, { value }) => $.evolve({ name: value, error: '' }),
-    UpdatedReading: ($, { value }) => $.evolve({ reading: value }),
-    UpdatedLevel: ($, { value }) => $.evolve({ level: value }),
-    UpdatedGoals: ($, { value }) => $.evolve({ goals: value }),
+    Loaded: ($, { profile }) => $.evolve({ draft: $.model.draft ?? profile }),
+    UpdatedName: ($, { value }) =>
+      $.evolve({
+        draft:
+          $.model.draft === null
+            ? null
+            : { ...$.model.draft, student: { ...$.model.draft.student, name: value } },
+        error: '',
+      }),
+    UpdatedReading: ($, { value }) =>
+      $.evolve({
+        draft:
+          $.model.draft === null
+            ? null
+            : { ...$.model.draft, student: { ...$.model.draft.student, reading: value } },
+      }),
+    UpdatedLevel: ($, { value }) =>
+      $.evolve({
+        draft:
+          $.model.draft === null
+            ? null
+            : { ...$.model.draft, student: { ...$.model.draft.student, level: value } },
+      }),
+    UpdatedGoals: ($, { value }) =>
+      $.evolve({
+        draft:
+          $.model.draft === null
+            ? null
+            : { ...$.model.draft, student: { ...$.model.draft.student, goals: value } },
+      }),
     SubmittedForm: ($) => {
-      const loaded = $.model.loaded
-      if (loaded === null) return $.model
+      const draft = $.model.draft
+      if (draft === null) return $.model
       return $.evolve({ error: '' }).run(
-        SaveProfile.make({
-          id: loaded.student.id,
-          edit: {
-            name: $.model.name,
-            reading: $.model.reading,
-            level: $.model.level,
-            goals: $.model.goals,
-          },
-        }),
+        SaveProfile.make({ id: draft.student.id, edit: draft.student }),
       )
     },
     SucceededSave: ($, { profile }) =>
-      $.evolve({ loaded: profile, error: '' }).emit(
+      $.evolve({ draft: profile, error: '' }).emit(
         ProfileEvents.Saved({ name: profile.student.name }),
       ),
     FailedSave: ($, { message }) => $.evolve({ error: message }),
     ClickedDelete: ($) => {
-      const loaded = $.model.loaded
-      if (loaded === null) return $.model
-      return $.run(DeleteStudent.make({ id: loaded.student.id }))
+      const draft = $.model.draft
+      return draft === null ? $.model : $.run(DeleteStudent.make({ id: draft.student.id }))
     },
     ConfirmedDelete: ($) => {
-      const loaded = $.model.loaded
-      if (loaded === null) return $.model
-      return $.run(DeleteStudent.make({ id: loaded.student.id }))
+      const draft = $.model.draft
+      return draft === null ? $.model : $.run(DeleteStudent.make({ id: draft.student.id }))
     },
     Deleted: ($) => $.emit(ProfileEvents.Deleted()),
     FailedDelete: ($, { message }) => $.evolve({ error: message }),
@@ -158,9 +177,8 @@ export const ProfilePage = Html.component({
         onInitial: () => h.p('Loading…'),
         onFailure: () => h.p.attr('role', 'alert').children('Could not load this profile.'),
         onSuccess: ({ value }) => {
-          const student = value.student
-          const shown = model.loaded === null ? student : model.loaded.student
-          const notes = model.loaded === null ? value.notes : model.loaded.notes
+          const shown = model.draft === null ? value.student : model.draft.student
+          const notes = model.draft === null ? value.notes : model.draft.notes
           return h.div.class(styles.profile).children(
             h.form
               .class(styles.profileForm)
@@ -176,28 +194,21 @@ export const ProfilePage = Html.component({
                         h.span.children('Student card'),
                         h.span
                           .class(styles.mono)
-                          .children(`No. ${String(student.id).padStart(4, '0')}`),
+                          .children(`No. ${String(shown.id).padStart(4, '0')}`),
                       ),
                     h.div
                       .class(styles.idcardBody)
                       .children(
-                        h.span
-                          .class(styles.idcardPhoto)
-                          .children(initials(model.name === '' ? shown.name : model.name)),
+                        h.span.class(styles.idcardPhoto).children(initials(shown.name)),
                         h.div
                           .class(styles.idcardMain)
                           .children(
                             h.ruby
                               .class(styles.idcardName)
-                              .children(
-                                h.span.children(model.name === '' ? shown.name : model.name),
-                                h.rt.children(model.reading),
-                              ),
-                            h.p.class(styles.idcardGoals).children(model.goals),
+                              .children(h.span.children(shown.name), h.rt.children(shown.reading)),
+                            h.p.class(styles.idcardGoals).children(shown.goals),
                           ),
-                        h.span
-                          .class(styles.hanko)
-                          .children(model.level === '' ? shown.level : model.level),
+                        h.span.class(styles.hanko).children(shown.level),
                       ),
                   ),
                 h.div.class(styles.card, styles.form).children(
@@ -207,7 +218,7 @@ export const ProfilePage = Html.component({
                       h.input
                         .attr('required', '')
                         .class(styles.input)
-                        .value(model.name)
+                        .value(shown.name)
                         .on('input', ({ value }) => ProfileMessage.UpdatedName({ value })),
                     ),
                     h.label.class(styles.field).children(
@@ -216,7 +227,7 @@ export const ProfilePage = Html.component({
                         .attr('lang', 'ja')
                         .attr('placeholder', 'ブディ')
                         .class(styles.input)
-                        .value(model.reading)
+                        .value(shown.reading)
                         .on('input', ({ value }) => ProfileMessage.UpdatedReading({ value })),
                     ),
                   ),
@@ -224,7 +235,7 @@ export const ProfilePage = Html.component({
                     h.span.class(styles.label).children('Level'),
                     h.select
                       .class(styles.select)
-                      .value(model.level)
+                      .value(shown.level)
                       .on('change', ({ value }) => ProfileMessage.UpdatedLevel({ value }))
                       .children(
                         LEVELS.map((level) => h.option.attr('value', level).children(level)),
@@ -236,7 +247,7 @@ export const ProfilePage = Html.component({
                       .attr('rows', '3')
                       .attr('placeholder', 'Casual talk, past tense')
                       .class(styles.textarea)
-                      .value(model.goals)
+                      .value(shown.goals)
                       .on('input', ({ value }) => ProfileMessage.UpdatedGoals({ value })),
                   ),
                   model.error !== ''

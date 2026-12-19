@@ -1,4 +1,4 @@
-import { Layer, Schema } from 'effect'
+import { Layer, Option, Schema } from 'effect'
 import { AsyncResult } from 'effect/reactivity'
 import { Command, Component, Head, Router, UiSchema } from 'effect/ui'
 import { Html, HtmlHead } from 'effect/ui/html'
@@ -54,7 +54,18 @@ const MainDef = Html.component({
   props: Schema.Struct({ route: AppRoute }),
   model: Schema.Struct({ route: AppRoute }),
   message: MainMessage,
-  queries: { session: { query: GetSession, args: () => ({}) } },
+  queries: {
+    session: {
+      query: GetSession,
+      args: () => ({}),
+      // Without a session, any page other than sign-in goes to the sign-in page.
+      onChange: (result) => {
+        const value = AsyncResult.value(result)
+        if (Option.isNone(value) || value.value !== null) return undefined
+        return MainMessage.SignedOut()
+      },
+    },
+  },
 }).make({
   init: ($) => ({ route: $.props.route }),
   update: ($, message) =>

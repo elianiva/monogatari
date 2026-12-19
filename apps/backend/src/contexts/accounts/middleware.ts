@@ -1,12 +1,11 @@
 import * as Effect from 'effect/Effect'
 import * as Layer from 'effect/Layer'
-import type { RpcMiddleware } from 'effect/rpc'
-import { ApiError, Authenticated, ViewerService, type Viewer } from '@monogatari/rpc'
+import { ApiError, Authenticated, ViewerService } from '@monogatari/rpc'
 import { viewerForRequest } from './session.ts'
 import { AccountsStore, Clock } from './store.ts'
 import { Sessions, SessionVerifier } from './ports.ts'
 
-type Middleware = RpcMiddleware.RpcMiddleware<Viewer, ApiError, never>
+type Middleware = ReturnType<typeof Authenticated.of>
 type Handler = Parameters<Middleware>[0]
 type Options = Parameters<Middleware>[1]
 

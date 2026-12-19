@@ -18,7 +18,7 @@ export const styles = {
     flex: 'none',
     borderRadius: '50%',
     background:
-      'radial-gradient(14% 8% at 32% 24%, rgb(255 255 255 / 0.75) 96%, transparent), token(colors.pink.DEFAULT)',
+      'radial-gradient(14% 8% at 32% 24%, rgb(255 255 255 / 0.75) 96%, transparent), token(colors.pink)',
     color: '#fff',
     font: '800 18px/1 var(--jp)',
     boxShadow:
@@ -131,19 +131,19 @@ export const styles = {
     },
   }),
   btnPrimary: css({
-    '--c': 'token(colors.green.DEFAULT)',
+    '--c': 'token(colors.green)',
     '--side': 'token(colors.green.side)',
     color: '#fff',
     textShadow: '0 2px 0 var(--shade)',
   }),
   btnDanger: css({
-    '--c': 'token(colors.red.DEFAULT)',
+    '--c': 'token(colors.red)',
     '--side': 'token(colors.red.side)',
     color: '#fff',
     textShadow: '0 2px 0 var(--shade)',
   }),
   btnGo: css({
-    '--c': 'token(colors.blue.DEFAULT)',
+    '--c': 'token(colors.blue)',
     '--side': 'token(colors.blue.side)',
     color: '#fff',
     textShadow: '0 2px 0 var(--shade)',
@@ -455,7 +455,7 @@ export const styles = {
     gap: '12px',
     px: '28px',
     py: '12px',
-    bg: 'pink.DEFAULT',
+    bg: 'pink',
     color: '#fff',
     fontSize: '15px',
     fontWeight: '600',
@@ -489,7 +489,7 @@ export const styles = {
     w: '64px',
     h: '64px',
     borderRadius: '50%',
-    border: '3px solid token(colors.pink.DEFAULT)',
+    border: '3px solid token(colors.pink)',
     color: 'pink.dark',
     fontSize: '18px',
     fontWeight: '700',
@@ -536,18 +536,18 @@ export const styles = {
   }),
   noteOutcome: (outcome: string) =>
     outcome === 'correct'
-      ? css({ '& .note-mark': { '--side': 'token(colors.green.side)', bg: 'green.DEFAULT' } })
+      ? css({ '& .note-mark': { '--side': 'token(colors.green.side)', bg: 'green' } })
       : outcome === 'self_corrected'
-        ? css({ '& .note-mark': { '--side': 'token(colors.blue.side)', bg: 'blue.DEFAULT' } })
+        ? css({ '& .note-mark': { '--side': 'token(colors.blue.side)', bg: 'blue' } })
         : outcome === 'needed_help'
           ? css({
               '& .note-mark': {
                 '--side': 'token(colors.yellow.side)',
-                bg: 'yellow.DEFAULT',
+                bg: 'yellow',
                 color: '#6a5000',
               },
             })
-          : css({ '& .note-mark': { '--side': 'token(colors.red.side)', bg: 'red.DEFAULT' } }),
+          : css({ '& .note-mark': { '--side': 'token(colors.red.side)', bg: 'red' } }),
   noteBody: css({
     flex: 1,
     minW: 0,
@@ -659,6 +659,7 @@ export const styles = {
   stepNum: css({
     '--d0': '4px',
     '--side': 'var(--cside, token(colors.sideWhite))',
+    '--c': 'var(--cside, token(colors.purple))',
     display: 'grid',
     placeItems: 'center',
     w: '40px',
@@ -685,18 +686,9 @@ export const styles = {
     zIndex: 40,
     pt: '16px',
     px: '24px',
-    '& .bar-inner': { position: 'relative' },
-  }),
-  barOpen: css({
-    '& .burger': { bg: 'transparent' },
-    '& .burger::before': { transform: 'translateY(5.5px) rotate(45deg)' },
-    '& .burger::after': { transform: 'translateY(-5.5px) rotate(-45deg)' },
-    '& .main-menu': {
-      opacity: '1',
-      transform: 'none',
-      visibility: 'visible',
-      transition: 'opacity 0.15s, transform 0.25s var(--ease)',
-    },
+    '&[data-menu="open"] .burger': { bg: 'transparent' },
+    '&[data-menu="open"] .burger::before': { transform: 'translateY(5.5px) rotate(45deg)' },
+    '&[data-menu="open"] .burger::after': { transform: 'translateY(-5.5px) rotate(-45deg)' },
   }),
   barIn: css({
     position: 'relative',
@@ -787,6 +779,13 @@ export const styles = {
     visibility: 'hidden',
     transition: 'opacity 0.15s, transform 0.25s var(--ease), visibility 0s 0.25s',
   }),
+  /** The open main menu: the drawer slides in and becomes visible. */
+  mainMenuOpen: css({
+    opacity: '1',
+    transform: 'none',
+    visibility: 'visible',
+    transition: 'opacity 0.15s, transform 0.25s var(--ease)',
+  }),
   mmWho: css({
     display: 'flex',
     alignItems: 'center',
@@ -854,42 +853,42 @@ export const styles = {
   mmHere: css({ '--side': 'var(--cside-s)', bg: 'var(--cs)', color: 'var(--cd)' }),
   /** A tinted tile: `c0` pink through `c5` orange, as the Go palette numbered them. */
   tonePink: css({
-    '--c': 'token(colors.pink.DEFAULT)',
+    '--c': 'token(colors.pink)',
     '--cs': 'token(colors.pink.soft)',
     '--cd': 'token(colors.pink.dark)',
     '--cside': 'token(colors.pink.side)',
     '--cside-s': 'token(colors.pink.sideSoft)',
   }),
   toneBlue: css({
-    '--c': 'token(colors.blue.DEFAULT)',
+    '--c': 'token(colors.blue)',
     '--cs': 'token(colors.blue.soft)',
     '--cd': 'token(colors.blue.dark)',
     '--cside': 'token(colors.blue.side)',
     '--cside-s': 'token(colors.blue.sideSoft)',
   }),
   toneYellow: css({
-    '--c': 'token(colors.yellow.DEFAULT)',
+    '--c': 'token(colors.yellow)',
     '--cs': 'token(colors.yellow.soft)',
     '--cd': 'token(colors.yellow.dark)',
     '--cside': 'token(colors.yellow.side)',
     '--cside-s': 'token(colors.yellow.sideSoft)',
   }),
   toneGreen: css({
-    '--c': 'token(colors.green.DEFAULT)',
+    '--c': 'token(colors.green)',
     '--cs': 'token(colors.green.soft)',
     '--cd': 'token(colors.green.dark)',
     '--cside': 'token(colors.green.side)',
     '--cside-s': 'token(colors.green.sideSoft)',
   }),
   tonePurple: css({
-    '--c': 'token(colors.purple.DEFAULT)',
+    '--c': 'token(colors.purple)',
     '--cs': 'token(colors.purple.soft)',
     '--cd': 'token(colors.purple.dark)',
     '--cside': 'token(colors.purple.side)',
     '--cside-s': 'token(colors.purple.sideSoft)',
   }),
   toneOrange: css({
-    '--c': 'token(colors.orange.DEFAULT)',
+    '--c': 'token(colors.orange)',
     '--cs': 'token(colors.orange.soft)',
     '--cd': 'token(colors.orange.dark)',
     '--cside': 'token(colors.orange.side)',

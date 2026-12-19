@@ -38,7 +38,7 @@ export class GetSession extends Query.Service<GetSession>()('web/GetSession', {
       return () =>
         rpc.sessionGet().pipe(
           Effect.map((session) => session.viewer),
-          Effect.catch(() => Effect.succeed(null)),
+          Effect.orElseSucceed(() => null),
         )
     }),
   )
