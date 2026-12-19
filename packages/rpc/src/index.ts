@@ -1,3 +1,4 @@
+export * from './content.ts'
 export { ApiError } from './errors.ts'
 export { API_PREFIX, ROOM_PATH, RPC_PATH } from './paths.ts'
 export { SystemRpc, SystemStatus } from './system.ts'
