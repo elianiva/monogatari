@@ -306,7 +306,7 @@ export const Seat = Schema.Struct({
   host: Schema.Boolean,
   /** This seat belongs to the viewer. */
   you: Schema.Boolean,
-  /** The viewer is the host and can remove this seat. */
+  /** The viewer can moderate (the host or the admin) and can remove this seat. */
   canKick: Schema.Boolean,
 })
 export type Seat = typeof Seat.Type
@@ -462,6 +462,8 @@ export const StoryView = Schema.Struct({
   seated: Schema.Boolean,
   /** The viewer is the host: the first online player. */
   host: Schema.Boolean,
+  /** The viewer can use the host's controls: they are the host or the admin. */
+  moderator: Schema.Boolean,
   /** The first online player's name, when the viewer is not the host. */
   hostName: Schema.String,
   /** Why the viewer's last join was refused, such as a running reading or a full room. */
@@ -555,6 +557,8 @@ export const ReadView = Schema.Struct({
   seats: Schema.Array(Seat),
   seated: Schema.Boolean,
   host: Schema.Boolean,
+  /** The viewer can use the host's controls: they are the host or the admin. */
+  moderator: Schema.Boolean,
   hostName: Schema.String,
   /** The sentence being read. */
   current: Schema.Int,

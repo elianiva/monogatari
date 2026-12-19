@@ -29,6 +29,7 @@ import type {
 import { fillBlank } from './grammar.ts'
 import { JLPT, levelIndexFromSlot, parseNotation, segsText, splitLevel } from './model.ts'
 import { wordHasKanji, wordId, wordReading, wordSent, wordText } from './reading.ts'
+import { canModerate, onlineOf, readHost, storyHost } from './state.ts'
 import type { ReadPrefs, Step, TableState } from './state.ts'
 
 /**
@@ -136,22 +137,12 @@ const pointTab = (
 const seatOf = (state: TableState, token: string) =>
   state.story.players.find((p) => p.token === token && !p.left)
 
-/** The first online story player, the host. */
-const storyHost = (state: TableState) =>
-  state.story.players.find((p) => !p.left && onlineOf(state, p.token))
-
-const readHost = (state: TableState) =>
-  state.read.readers.find((r) => !r.left && onlineOf(state, r.token))
-
 /** Who reads sentence i: readers take turns, and those who left are skipped. */
 const readerOf = (state: TableState, i: number) => {
   const seated = state.read.readers.filter((r) => !r.left)
   if (seated.length === 0) return undefined
   return seated[i % seated.length]
 }
-
-export const onlineOf = (state: TableState, token: string): boolean =>
-  (state.viewers.find((v) => v.token === token)?.sockets ?? 0) > 0
 
 export const viewFor = (state: TableState, viewer: Viewer): TableView => {
   const id = identityOf(viewer)
@@ -180,8 +171,14 @@ export const viewFor = (state: TableState, viewer: Viewer): TableView => {
     }
   }
 
-  const story = storyView(state, id.token, hidden, switches.open.pick)
-  const read = readView(state, id.token, hidden)
+  const story = storyView(
+    state,
+    id.token,
+    hidden,
+    switches.open.pick,
+    canModerate(state, id, 'story'),
+  )
+  const read = readView(state, id.token, hidden, canModerate(state, id, 'read'))
 
   const activity: TableActivity =
     state.story.phase !== 'lobby'
@@ -212,6 +209,7 @@ const storyView = (
   token: string,
   hideFuri: boolean,
   pickerOpen: boolean,
+  moderator: boolean,
 ): StoryView => {
   const st = state.story
   const host = storyHost(state)
@@ -230,7 +228,7 @@ const storyView = (
     online: !p.left && onlineOf(state, p.token),
     host: host !== undefined && host.token === p.token && !p.left,
     you: p.token === token,
-    canKick: iAmHost && st.phase === 'lobby' && p.token !== token && !p.left,
+    canKick: moderator && st.phase === 'lobby' && p.token !== token && !p.left,
   }))
 
   const cur = st.phase === 'playing' ? st.turns[st.turn] : undefined
@@ -336,12 +334,13 @@ const storyView = (
     seats,
     seated,
     host: iAmHost,
+    moderator,
     hostName: host !== undefined && host.token !== token ? host.name : '',
     joinError: viewer?.joinError ?? '',
     level: viewer?.pref ?? (seat !== undefined ? levelIndexFromSlot(seat.level, seat.pos) : 1),
     tab: pointTab(state, seat),
     briefStep: myStep,
-    pickerOpen: pickerOpen && iAmHost,
+    pickerOpen: pickerOpen && moderator,
     gamesThisHour: st.starts.length,
     title: plan !== undefined ? furigana(plan.scenario.title, hideFuri) : { text: '', segs: [] },
     ...(briefing !== undefined ? { briefing } : {}),
@@ -434,7 +433,12 @@ const progressPct = (st: State): number => {
   return Math.floor((st.turn * 100 + frac) / st.turns.length)
 }
 
-const readView = (state: TableState, token: string, hideFuri: boolean): ReadView => {
+const readView = (
+  state: TableState,
+  token: string,
+  hideFuri: boolean,
+  moderator: boolean,
+): ReadView => {
   const rd = state.read
   const host = readHost(state)
   const seat = rd.readers.find((r) => r.token === token && !r.left)
@@ -543,6 +547,7 @@ const readView = (state: TableState, token: string, hideFuri: boolean): ReadView
     seats,
     seated,
     host: host !== undefined && host.token === token,
+    moderator,
     hostName: host !== undefined && host.token !== token ? host.name : '',
     current: rd.current,
     reader: curReader?.name ?? '',

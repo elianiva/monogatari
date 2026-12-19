@@ -282,6 +282,40 @@ export const TableState = Schema.Struct({
 })
 export type TableState = typeof TableState.Type
 
+type Presence = {
+  readonly viewers: ReadonlyArray<{ readonly token: string; readonly sockets: number }>
+}
+type Chair = { readonly token: string; readonly left: boolean }
+
+/** A token has at least one open Room page. */
+export const onlineOf = (state: Presence, token: string): boolean =>
+  (state.viewers.find((v) => v.token === token)?.sockets ?? 0) > 0
+
+/** The story host: the first online player. */
+export const storyHost = <P extends Chair>(
+  state: Presence & { readonly story: { readonly players: ReadonlyArray<P> } },
+): P | undefined => state.story.players.find((p) => !p.left && onlineOf(state, p.token))
+
+/** The reading host: the first online reader. */
+export const readHost = <R extends Chair>(
+  state: Presence & { readonly read: { readonly readers: ReadonlyArray<R> } },
+): R | undefined => state.read.readers.find((r) => !r.left && onlineOf(state, r.token))
+
+/**
+ * The viewer may use an activity's host-only controls: they are its host, or
+ * they are the admin, seated or not.
+ */
+export const canModerate = (
+  state: Presence & {
+    readonly story: { readonly players: ReadonlyArray<Chair> }
+    readonly read: { readonly readers: ReadonlyArray<Chair> }
+  },
+  viewer: Readonly<{ token: string; admin: boolean }>,
+  activity: 'story' | 'read',
+): boolean =>
+  viewer.admin ||
+  (activity === 'story' ? storyHost(state) : readHost(state))?.token === viewer.token
+
 const freshStory = (): StoryState => ({
   phase: 'lobby',
   mode: 'story',

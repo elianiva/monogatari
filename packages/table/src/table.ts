@@ -48,7 +48,7 @@ import {
   wordSent,
   wordText,
 } from './reading.ts'
-import { DEFAULT_READ_PREFS, TableState, initialTableState } from './state.ts'
+import { DEFAULT_READ_PREFS, TableState, canModerate, initialTableState } from './state.ts'
 import type {
   Deadline,
   MutableDeadline,
@@ -297,11 +297,6 @@ class Ctx {
 
 const on = (c: Ctx, p: MutablePlayer): boolean => !p.left && c.online(p.token)
 type PlayerState = MutablePlayer
-
-/** The host is the first connected player. */
-const host = (c: Ctx): PlayerState | undefined => c.state.story.players.find((p) => on(c, p))
-
-const isHost = (c: Ctx, token: string): boolean => host(c)?.token === token
 
 const readCheckOf = (st: MutableStory): ReadCheck => (st.mode !== 'story' ? 'off' : st.readCheck)
 
@@ -708,6 +703,7 @@ const maxName = (name: string): string => Array.from(name.trim()).slice(0, MAX_N
 const storyIntent = (c: Ctx, who: Viewer, intent: Intent): void => {
   const st = c.state.story
   const token = identityOf(who).token
+  const moderator = (): boolean => canModerate(c.state, identityOf(who), 'story')
   const me = c.viewer(who)
   switch (intent._tag) {
     case 'story.join': {
@@ -788,20 +784,20 @@ const storyIntent = (c: Ctx, who: Viewer, intent: Intent): void => {
       return
     }
     case 'story.mode': {
-      if (st.phase !== 'lobby' || !isHost(c, token) || st.mode === intent.mode) return
+      if (st.phase !== 'lobby' || !moderator() || st.mode === intent.mode) return
       st.mode = intent.mode
       clearReady(st)
       return
     }
     case 'story.readCheck': {
-      if (st.phase !== 'lobby' || !isHost(c, token) || st.readCheck === intent.check) return
+      if (st.phase !== 'lobby' || !moderator() || st.readCheck === intent.check) return
       st.readCheck = intent.check
       clearReady(st)
       return
     }
     case 'story.point': {
       const g = grammarById(intent.id)
-      if (st.phase !== 'lobby' || !isHost(c, token) || g === undefined) return
+      if (st.phase !== 'lobby' || !moderator() || g === undefined) return
       st.mode = 'grammar'
       st.point = g
       me.open = { ...me.open, pick: false }
@@ -842,16 +838,16 @@ const storyIntent = (c: Ctx, who: Viewer, intent: Intent): void => {
       return
     }
     case 'story.startNow': {
-      if (st.phase === 'briefing' && isHost(c, token)) startPlay(c)
+      if (st.phase === 'briefing' && moderator()) startPlay(c)
       return
     }
     case 'story.abort': {
-      if (!isHost(c, token) || st.phase === 'lobby' || st.phase === 'finished') return
+      if (!moderator() || st.phase === 'lobby' || st.phase === 'finished') return
       toLobby(c, 'The host ended the game.')
       return
     }
     case 'story.kick': {
-      if (st.phase !== 'lobby' || !isHost(c, token)) return
+      if (st.phase !== 'lobby' || !moderator()) return
       const i = st.players.findIndex((p) => p.id === intent.id && p.token !== token)
       if (i < 0) return
       st.players.splice(i, 1)
@@ -873,7 +869,7 @@ const storyIntent = (c: Ctx, who: Viewer, intent: Intent): void => {
     case 'story.skip': {
       const p = activePlayer(c)
       const t = activeTurn(c)
-      if (p === undefined || p.token === token || !isHost(c, token) || t === undefined) return
+      if (p === undefined || p.token === token || !moderator() || t === undefined) return
       if (st.step === 'result') {
         enterTurn(c, st.turn + 1)
       } else if (t.status === 'ready' && st.step !== 'hearing') {
@@ -1131,11 +1127,6 @@ const busyMessage = (c: Ctx, what: 'a story' | 'a reading'): string => {
 
 const readOn = (c: Ctx, p: MutableReader): boolean => !p.left && c.online(p.token)
 
-const readHost = (c: Ctx): MutableReader | undefined =>
-  c.state.read.readers.find((p) => readOn(c, p))
-
-const isReadHost = (c: Ctx, token: string): boolean => readHost(c)?.token === token
-
 /** The reader of sentence i: readers take turns, and those who left are skipped. */
 const readerOf = (c: Ctx, i: number): MutableReader | undefined => {
   const seated = c.state.read.readers.filter((p) => !p.left)
@@ -1242,6 +1233,7 @@ const dropReadingIfGone = (c: Ctx, token: string): boolean => {
 const readIntent = (c: Ctx, who: Viewer, intent: Intent): void => {
   const rd = c.state.read
   const token = identityOf(who).token
+  const moderator = (): boolean => canModerate(c.state, identityOf(who), 'read')
   switch (intent._tag) {
     case 'read.join': {
       if (rd.phase !== 'lobby') return
@@ -1271,7 +1263,7 @@ const readIntent = (c: Ctx, who: Viewer, intent: Intent): void => {
       return
     }
     case 'read.start': {
-      if (rd.phase !== 'lobby' || !isReadHost(c, token)) return
+      if (rd.phase !== 'lobby' || !moderator()) return
       let text = Array.from(intent.text.trim()).slice(0, MAX_READ_CHARS).join('').trim()
       rd.source = text
       let raw = splitSentences(text)
@@ -1311,7 +1303,7 @@ const readIntent = (c: Ctx, who: Viewer, intent: Intent): void => {
       const cur = rd.sentences[rd.current]
       if (cur === undefined || cur.annotation === undefined) return
       const p = readerOf(c, rd.current)
-      if (p === undefined || (p.token !== token && !isReadHost(c, token))) return
+      if (p === undefined || (p.token !== token && !moderator())) return
       if (p.token === token) p.read += 1
       rd.current += 1
       rd.stuck = []
@@ -1319,7 +1311,7 @@ const readIntent = (c: Ctx, who: Viewer, intent: Intent): void => {
       return
     }
     case 'read.end': {
-      if (!isReadHost(c, token)) return
+      if (!moderator()) return
       if (rd.phase === 'annotating') readToLobby(c, '')
       else if (rd.phase === 'reading') readFinish(c)
       return
